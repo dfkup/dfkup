@@ -136,7 +136,12 @@ proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetec
   var prefs = VMPreferences(enableHotCodeDetection : enableHotCodeDetection)
   var vmInstance = newVirtualMachine(prefs)
   when defined(vancodeJitNim):
-    installJit(vmInstance)
+    # Gate the install itself, not just detection: the VM's hot-proc
+    # path checks `compileProcHook != nil` without consulting the
+    # preference, so an installed-but-disabled JIT would still compile
+    # and run hot procs natively under `--nojit`.
+    if enableHotCodeDetection:
+      installJit(vmInstance)
   # Hand the VM to dylibs that re-enter it (libhttp server callbacks).
   # Factories load at compile time above, before any VM exists.
   setStdlibVms(cast[pointer](vmInstance))
