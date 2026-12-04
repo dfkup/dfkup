@@ -1,8 +1,26 @@
-# DFkup Language Reference
+# AGENTS.md — dfkup Agent Guide
 
-DFkup is a fast, Nim-embedded scripting language. Syntax is heavily inspired by Nim.
+This file orients coding agents working in this repo. Read it before writing or editing `.dfkup` / `.kup` scripts.
 
-## Literals & Types
+## What is dfkup?
+
+dfkup (/diː ɛf kʌp/, "dee-ef-cup") is a fast, functional, indent-based scripting language with Nim-inspired syntax. It compiles to bytecode and runs on a stack-based VM with a JIT compiler (DynASM-based, enabled by default, `--nojit` opts out) for expressive scripting without giving up speed.
+
+What it can do:
+
+- Scripting with typed variables (`var` mutable, `let` immutable, `const` compile-time), functions with return types and generics, first-class calls with positional and named arguments
+- Control flow: `if` / `elif` / `else`, `while`, `for` over ranges and iterators, `break` / `continue`, stackful coroutines via `async func` / `yield` / `await` / `dispatch` / `then`
+- Data: ints, floats, strings (single/double/backtick, `$var` interpolation), arrays, JSON-like objects, enums, generics (`array[int]`, `array[array[int]]`)
+- Standard library: `system` linked in by default plus ~30 `std/*` modules loaded on first `import` (scripts that import nothing pay nothing) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`
+- System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
+- Packaging and config: `dfkup pkg install/remove/update/list/develop/prune/refresh` packages via `import "pkg/<name>"`, plus `config.kup` files via `dfkup conf`
+- Tooling: `dfkup run <script.dfkup>`, `dfkup exec <code>`, `dfkup ast <script.dfkup>` (with `--dumptree`)
+
+Run scripts from the repo with the built binary at `bin/dfkup`.
+
+## Syntax
+
+### Literals & Types
 
 ```
 42         # integer
@@ -15,7 +33,7 @@ false      # boolean
 nil        # null value
 ```
 
-## Variables
+### Variables
 
 ```
 var x = 42                 # mutable variable
@@ -25,7 +43,7 @@ var x: int = 10            # typed declaration
 var a, b: string           # multiple variables, same type
 ```
 
-## Functions
+### Functions
 
 ```
 fn add(a, b): int =        # named function with return type
@@ -39,7 +57,7 @@ fn(x: int): int = x * x    # anonymous function
 
 Return type is optional. Use `result` as the implicit return variable, or `return expr`.
 
-## Control Flow
+### Control Flow
 
 ```
 if condition:
@@ -63,7 +81,7 @@ continue
 yield value
 ```
 
-## Operators
+### Operators
 
 | Category | Operators |
 |----------|-----------|
@@ -73,7 +91,7 @@ yield value
 | String | `&` (concat) |
 | Assignment | `=` |
 
-## Arrays
+### Arrays
 
 ```
 [1, 2, 3]                  # array literal
@@ -81,7 +99,7 @@ let a = [1, 2, 3]          # array[string], array[int], array[float], array[bool
 data[0]                    # index access
 ```
 
-## Generic types
+### Generic types
 
 Arrays and custom types take element types in brackets. Nesting
 associates to the right: `array[array[int]]` is an array of
@@ -99,7 +117,7 @@ fn doubled(): array[int] =
   return [1, 2]
 ```
 
-## Generic functions
+### Generic functions
 
 Type parameters go in brackets after the name, with an optional
 constraint after a colon. Constraints are checked at the call site;
@@ -116,14 +134,14 @@ func pair[T: string, X: int](a: T, b: X): X =
   return b
 ```
 
-## Objects
+### Objects
 
 ```
 {a: 1, b: "hello"}         # object literal (JSON-like)
 obj.field                  # dot access
 ```
 
-## Enums
+### Enums
 
 An enum gives a fixed set of named values a name. A field is always reached
 through its enum, so two enums can share a field name without colliding.
@@ -186,7 +204,7 @@ Names follow the same rule as the rest of dfkup: the first letter is
 significant and the rest is case-insensitive. `Fruits.strawBERRY` resolves;
 `Fruits.Apple` and `fruits.apple` do not.
 
-## Iterators
+### Iterators
 
 ```
 iterator range*(min: int, max: int): int  # built-in range iterator
@@ -198,7 +216,7 @@ for item in items(data):   # items() for arrays, json arrays
   echo item
 ```
 
-## Coroutines and Async
+### Coroutines and Async
 
 An `async func` is a stackful coroutine. `yield` suspends it, `resume` advances
 it, and `status` reports `csCreated` / `csSuspended` / `csCompleted`.
@@ -294,14 +312,14 @@ async func outer(): string =
 Coroutines nest: a coroutine may resume another coroutine, and the outer one is
 correctly restored when the inner one finishes.
 
-## Comments
+### Comments
 
 ```
 // line comment
 /* block comment */
 ```
 
-## Built-in Functions: System
+### Built-in Functions: System
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
@@ -333,7 +351,7 @@ correctly restored when the inner one finishes.
 | `getCurrentProcessId` | `getCurrentProcessId(): int` | PID |
 | `getFileSize` | `getFileSize(path: string): int` | File size |
 
-## Built-in Functions: Coroutines
+### Built-in Functions: Coroutines
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
@@ -342,7 +360,7 @@ correctly restored when the inner one finishes.
 | `resume` | `resume(c: coroutine, args?): any` | Advance, yields or returns |
 | `status` | `status(c: coroutine): string` | `csCreated`/`csSuspended`/`csCompleted` |
 
-## Keywords: async
+### Keywords: async
 
 | Keyword | Usage | Description |
 |---------|-------|-------------|
@@ -351,7 +369,7 @@ correctly restored when the inner one finishes.
 | `await` | `await f(args)` / `await coroValue` | Drive to completion |
 | `then` | `await f() then p(args)` | Sequential continuation |
 
-## Standard library
+### Standard library
 
 `system` is available automatically. Every other module loads on first
 import — scripts that import nothing pay nothing:
@@ -369,7 +387,7 @@ Available modules: `json`, `yaml`, `strings`, `sequtils`, `http`,
 `html`, `path`. `system`, `json`, `strings`, `sequtils` and `regex`
 are linked into the binary; the rest load from shards.
 
-## Built-in Functions: JSON
+### Built-in Functions: JSON
 
 `import "std/json"` first.
 
@@ -384,7 +402,7 @@ are linked into the binary; the rest load from shards.
 | `join` | `join(arr: json, sep: string): string` | Join array |
 | `get` | `get(obj, key: string, default: json/string): json` | Safe access |
 
-## Built-in Functions: Strings
+### Built-in Functions: Strings
 
 `import "std/strings"` first.
 
@@ -408,7 +426,7 @@ are linked into the binary; the rest load from shards.
 | `parseFloat` | `parseFloat(s: string): float` | Parse float |
 | `parseBool` | `parseBool(s: string): bool` | Parse boolean |
 
-## Built-in Functions: Sequtils
+### Built-in Functions: Sequtils
 
 `import "std/sequtils"` first. These operate on `array` values.
 
@@ -429,7 +447,7 @@ are linked into the binary; the rest load from shards.
 | `sort` | `sort(data: array): array` | Sorted copy |
 | `add` | `add(s: array, item: any)` | Append in place |
 
-## Built-in Functions: Regex
+### Built-in Functions: Regex
 
 `import "std/regex"` first. `match` needs a full match, `find`
 locates the first occurrence, `findAll` returns every occurrence as a
@@ -442,7 +460,7 @@ JSON array. Each result is
 | `find` | `find(input, pattern: string): json` | First occurrence |
 | `findAll` | `findAll(input, pattern: string): json` | Every occurrence |
 
-## CLI Usage
+### CLI Usage
 
 ```
 dfkup run <script.dfkup>           # Run a script
@@ -453,7 +471,7 @@ dfkup ast --dumptree <script.dfkup> # Print AST tree
 
 JIT is **enabled by default**. Pass `--nojit` to disable it.
 
-## Examples
+### Examples
 
 ```
 # Fibonacci
@@ -519,3 +537,27 @@ if fileExists("data.txt"):
   let content = readFile("data.txt")
   echo content
 ```
+
+## Benchmarks
+
+dfkup is JIT-compiled by default, so scripts start in milliseconds and stay fast on recursion, tight loops, string building, and calls. Numbers below are `hyperfine --warmup 2 --min-runs 3` means against `bin/dfkup` on a single machine — treat them as relative, not absolute. Full multi-language comparisons live in [benchmarks/README.md](./benchmarks/README.md); re-run with `cd tests/bench && ./runall.sh`.
+
+### dfkup Benchmark Results
+
+| Benchmark | dfkup |
+|-----------|-------|
+| fib_recursive | Time (mean ± σ): 6.0 ms ± 0.3 ms |
+| nested_loops | Time (mean ± σ): 9.1 ms ± 0.3 ms |
+| prime_sieve | Time (mean ± σ): 6.9 ms ± 0.4 ms |
+| string_concat | Time (mean ± σ): 12.1 ms ± 0.3 ms |
+| tail_recursive | Time (mean ± σ): 6.4 ms ± 0.4 ms |
+| range_sum | Time (mean ± σ): 28.0 ms ± 0.5 ms |
+| collatz | Time (mean ± σ): 122.8 ms ± 2.3 ms |
+| array_sum | Time (mean ± σ): 166.6 ms ± 2.0 ms |
+| bubble_sort | Time (mean ± σ): 210.5 ms ± 1.9 ms |
+| object_access | Time (mean ± σ): 29.2 ms ± 1.3 ms |
+| float_math | Time (mean ± σ): 111.7 ms ± 8.1 ms |
+| call_overhead | Time (mean ± σ): 7.9 ms ± 0.3 ms |
+| fizzbuzz_count | Time (mean ± σ): 80.7 ms ± 0.5 ms |
+
+Takeaways for agents: recursion (`fib_recursive`, `tail_recursive`), call overhead, and tight integer loops (`nested_loops`, `prime_sieve`) run in the single-digit-millisecond range — prefer plain dfkup loops/functions over shelling out or pulling in extra tooling. Heavier workloads (`collatz`, `array_sum`, `bubble_sort`, `float_math`) still complete in ~100-200 ms, so dfkup is suitable for file transforms, JSON wrangling, codegen, and benchmark-style scripting directly in this repo.
