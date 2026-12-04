@@ -1,5 +1,9 @@
 fn is_even(x: int): bool =
-  result = x % 2 == 0
+  # Mirrors carne's `x - Math.floor(x / 2) * 2 == 0`: halve, double,
+  # subtract, compare. dfkup `/` on ints already truncates (verified),
+  # so no floor call is needed; x stays non-negative here, so truncation
+  # == floor exactly.
+  result = x - x / 2 * 2 == 0
 
 fn collatz_len(n: int): int =
   var x = n
