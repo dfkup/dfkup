@@ -13,6 +13,7 @@
 ##
 ##   package.kup
 ##   src/<name>.kup
+##   tests/<name>.test.kup  (a `std/test` starter, found by `dfkup test`)
 
 import std/[os, osproc, strutils, terminal]
 import pkg/semver
@@ -28,6 +29,16 @@ const KupMainTemplate = """# @NAME@ — @DESC@
 func greet*(name: string): string =
   ## Say hello.
   return "Hello, " & name
+"""
+
+const KupTestTemplate = """import "std/test"
+import "../src/@NAME@.kup"
+
+fn checkGreet() =
+  assert greet("kup") == "Hello, kup"
+  isEqual(greet("kup"), "Hello, kup")
+
+test("greet says hello", checkGreet)
 """
 
 const KupManifestTemplate = """package({
@@ -244,6 +255,9 @@ proc pkgInit*(name = "", yesMode = false): bool =
   writeExampleIfNonExistent(projectRoot / "src" / (pkgName & ".kup"),
     KupMainTemplate.replace("@NAME@", pkgName).replace("@DESC@",
       description))
+  createDir(projectRoot / "tests")
+  writeExampleIfNonExistent(projectRoot / "tests" / (pkgName & ".test.kup"),
+    KupTestTemplate.replace("@NAME@", pkgName))
 
   let manifest = KupManifestTemplate
     .replace("@NAME@", pkgName)

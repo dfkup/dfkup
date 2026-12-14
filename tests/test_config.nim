@@ -40,7 +40,7 @@ suite "Config":
       discard exec("config({})", "config.dfkup", true, false)
       fail()
     except DfkupError as e:
-      check "undeclared identifier 'config'" in e.msg
+      check "undeclared identifier `config`" in e.msg
 
 suite "Config files":
   test "conf mode loads std/config automatically":

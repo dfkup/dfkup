@@ -5,7 +5,7 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import std/[options, os, osproc, strformat, tables]
+import std/[algorithm, options, os, osproc, strformat, strutils, tables]
 
 import ./lang/transformers
 export transformers
@@ -235,6 +235,7 @@ when isMainModule and not defined(napibuild):
     echo "  run <script>            " & grey("run a .dfkup/.kup script")
     echo "          --nojit         " & grey("disable the JIT compiler")
     echo "  exec <code>             " & grey("execute dfkup code inline")
+    echo "  test [file]             " & grey("run tests/**/*.test.kup, or one file")
     echo "  conf [command]          " & grey("run a config.kup, optionally executing one configured command")
     echo ""
     echo label("Packages")
@@ -299,6 +300,91 @@ when isMainModule and not defined(napibuild):
     else:
       echo toJson(program.nodes)
     return 0
+
+  proc findTestFiles(root = "tests"): seq[string] =
+    ## Recursive `*.test.kup` discovery under root, sorted. Empty when
+    ## the directory is missing (callers report that themselves).
+    result = @[]
+    if not dirExists(root):
+      return
+    for path in walkDirRec(root, yieldFilter = {pcFile}):
+      if path.endsWith(".test.kup"):
+        result.add(path)
+    result.sort()
+
+  proc resolveTestArg(arg: string, root = "tests"): string =
+    ## File resolution for `dfkup test <arg>`. Tries the arg as given,
+    ## then under root, then `.test.kup` / `.kup` variants. Returns
+    ## "" when nothing exists.
+    var cands = @[arg, root / arg]
+    if not arg.endsWith(".kup"):
+      cands.add(root / arg & ".test.kup")
+      cands.add(arg & ".test.kup")
+      cands.add(root / arg & ".kup")
+      cands.add(arg & ".kup")
+    for c in cands:
+      if fileExists(c) and not dirExists(c):
+        return c
+    ""
+
+  proc runTestFile(filePath: string, nojit: bool): int =
+    ## Run one test file. Files importing `std/test` get the summary
+    ## appended: `testReport` prints `pass N/M tests` and raises on
+    ## failure, which surfaces here as `DfkupError` and fails the file.
+    ## The summary line already names the failure, so it is not echoed
+    ## again. Plain assertion scripts (no `std/test` import) run as-is
+    ## and pass when nothing raises.
+    try:
+      let code = readFile(filePath)
+      let src =
+        if "std/test" in code: code & "\ntestReport()\n"
+        else: code
+      discard exec(src, filePath, false, not nojit)
+    except DfkupError as e:
+      if "test run failed" notin e.msg:
+        echo errPrefix() & " " & e.msg
+      return 1
+    except IOError as e:
+      echo errPrefix() & " " & e.msg
+      return 1
+    return 0
+
+  proc runTestFiles(files: seq[string], nojit: bool): int =
+    ## Run each test file with a fresh interpreter state and summarize.
+    var failedFiles: seq[string] = @[]
+    for f in files:
+      echo grey("# " & f)
+      if runTestFile(f, nojit) != 0:
+        failedFiles.add(f)
+    if files.len > 1:
+      if failedFiles.len == 0:
+        echo "pass " & $files.len & "/" & $files.len & " files"
+      else:
+        echo errPrefix() & " fail " &
+          $(files.len - failedFiles.len) & "/" & $files.len &
+          " files: " & failedFiles.join(", ")
+    if failedFiles.len == 0: 0 else: 1
+
+  proc runTestCommand(args: seq[string], nojit: bool): int =
+    ## `dfkup test` runs tests/**/*.test.kup; `dfkup test <file>`
+    ## runs the given test file.
+    if args.len == 0:
+      let files = findTestFiles("tests")
+      if files.len == 0:
+        if not dirExists("tests"):
+          echo errPrefix() & " no tests/ directory found"
+        else:
+          echo errPrefix() & " no test files found (tests/**/*.test.kup)"
+        return 1
+      return runTestFiles(files, nojit)
+    var files: seq[string] = @[]
+    for a in args:
+      let f = resolveTestArg(a)
+      if f == "":
+        echo errPrefix() & " test file not found: `" & a & "`"
+        return 1
+      files.add(f)
+    return runTestFiles(files, nojit)
 
   proc runConf(command: string): int =
     ## Run a config file, optionally executing one configured command.
@@ -508,6 +594,9 @@ when isMainModule and not defined(napibuild):
       # run a config.kup, optionally executing one configured command
       let confCommand = positionals.join(" ")
       return runConf(confCommand)
+    of "test":
+      # test runner over tests/**/*.test.kup
+      return runTestCommand(positionals, nojit)
     of "pkg":
       # package management on the ~/.dfkup home
       return runPkg(positionals, pkgUrl, pkgYes)

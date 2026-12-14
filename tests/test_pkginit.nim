@@ -25,6 +25,7 @@ suite "pkg init - scaffolding":
       check pkgInit("hello", true)
       check fileExists(base / "hello" / "package.kup")
       check fileExists(base / "hello" / "src" / "hello.kup")
+      check fileExists(base / "hello" / "tests" / "hello.test.kup")
       let m = parsePackageManifest(
         readFile(base / "hello" / "package.kup"),
         base / "hello" / "package.kup")

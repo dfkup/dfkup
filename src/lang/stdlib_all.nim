@@ -63,6 +63,7 @@ from ./lowlibs/libfuzzy import initFuzzy
 from ./lowlibs/libdiff import initDiff
 from ./lowlibs/libhtml import initHtml
 from ./lowlibs/libpath import initPath
+from ./lowlibs/libtest import initTest
 
 registerStdlib("json", initJson)
 registerStdlib("strings", initStrings)
@@ -102,6 +103,7 @@ registerStdlib("fuzzy", initFuzzy)
 registerStdlib("diff", initDiff)
 registerStdlib("html", initHtml)
 registerStdlib("path", initPath)
+registerStdlib("test", initTest)
 
 registerStdlibCleanup(closeAllBrowsers)
 registerStdlibVmHook(setHttpHostVm)

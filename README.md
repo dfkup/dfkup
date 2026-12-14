@@ -159,6 +159,29 @@ is no `libraries/` directory to move:
 tar xzf dfkup_macos-arm64.tar.gz
 ```
 
+### Testing
+`dfkup test` discovers and runs `tests/**/*.test.kup` (each file runs
+with a fresh interpreter, so state never leaks between files);
+`dfkup test <file>` runs one test file. Files use `std/test`:
+
+```
+import "std/test"
+
+fn checkGreet() =
+  assert greet("kup") == "Hello, kup"
+  isEqual(greet("kup"), "Hello, kup")
+
+test("greet says hello", checkGreet)
+```
+
+Each `test` runs its body immediately and prints `[ok] <name>` or
+`[failed] <name>` with the message. Assertion helpers: `assert` (system,
+truthiness), plus `isEqual`, `isNotEqual`, `isLessThan`,
+`isGreaterThan`, `isLessOrEqual`, `isGreaterOrEqual`, `isTrue`,
+`isFalse`, `isNil`. At the end of each file the driver prints
+`pass N/M tests` (and exits 1 on failure). `dfkup pkg init` scaffolds a
+`tests/<name>.test.kup` starter.
+
 ### Packages
 Powered by [datpkgr](https://github.com/openpeeps/datpkgr). Scaffold one with
 `dfkup pkg init [name]` (add `--yes` to skip the prompts) — it writes
@@ -214,6 +237,7 @@ DFkup is built on top of [VanCode, a modular CodeGen, VM and JIT compiler](https
 - [x] VanCode wiring — bytecode compiler, VM and JIT, on by default (`--nojit` opts out; `tests/test_vm.nim`)
 - [x] Standard library — 39 `std/*` modules compiled into the binary, initialized lazily on first import
 - [x] Package manager (`pkg/` imports, `dfkup pkg` on datpkgr)
+- [x] Test runner (`dfkup test` over `tests/**/*.test.kup`, `std/test` assertions)
 - [x] Config files (`config.kup` via `dfkup conf`)
 - [x] Node.js native addon via denim (`dfkup` on npm, lives in the [dfkup-js](https://github.com/dfkup/dfkup-js) repo)
 - [ ] Add more tests

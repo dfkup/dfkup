@@ -14,6 +14,7 @@ What it can do:
 - Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
 - Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
+- Testing: `dfkup test` runs `tests/**/*.test.kup` (fresh interpreter per file, `pass N/M files` summary); `std/test` provides `test(name, fn)`, `testReport()` and the `isEqual` / `isNotEqual` / `isLessThan` / `isGreaterThan` / `isLessOrEqual` / `isGreaterOrEqual` / `isTrue` / `isFalse` / `isNil` matchers (system `assert` keeps working, so `assert x == true` just works)
 - Tooling: `dfkup run <script.dfkup>`, `dfkup exec <code>`, `dfkup ast <script.dfkup>` (with `--dumptree`)
 
 Run scripts from the repo with the built binary at `bin/dfkup`.
@@ -140,6 +141,42 @@ func pair[T: string, X: int](a: T, b: X): X =
 {a: 1, b: "hello"}         # object literal (JSON-like)
 obj.field                  # dot access
 ```
+
+Functions are values, so an object can hold them and they are called
+with `opcCallI` (indirect call). A same-named global never hijacks an
+object method — the field wins over UFCS:
+
+```
+fn greet(name: string): string =
+  return "hi " & name
+
+let o = {greet: greet}
+echo o.greet("bob")        # hi bob
+
+let f = o.greet            # proc value out of a field
+echo f("bob")              # hi bob — call through a variable
+```
+
+Omitted optional params fill with their defaults on indirect calls
+too, so `o.password()` works when `password(length: int = 12)`.
+
+### Imports and namespaces
+
+`import` merges a module's exported `func`/`let` into scope, so
+`import "pkg/faker"` gives bare `username()`. For namespaced access,
+bind the module under an alias — `alias.proc(...)` calls that
+module's proc directly, without passing the alias as a receiver:
+
+```
+import "pkg/faker" as faker
+echo faker.username()      # namespaced, no globals needed
+let f = faker.username     # proc value, callable later
+echo f()
+```
+
+A real variable shadows an alias, so `let faker = {...}` in the
+imported file (faker itself exports one) keeps object-method
+semantics under both plain and aliased imports.
 
 ### Enums
 
