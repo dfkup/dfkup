@@ -36,6 +36,12 @@ package({
     check m.version == ""
     check m.dependencies.len == 0
     check not m.extra.hasKey("main")
+    check not m.extra.hasKey("author")
+
+  test "author lands in extra":
+    let m = parsePackageManifest(
+      "package({name: \"x\", author: \"Jane\"})", "package.kup")
+    check m.extra["author"].getStr == "Jane"
 
   test "no package declaration":
     expect PackageManifestError:

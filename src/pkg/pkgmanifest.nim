@@ -16,6 +16,7 @@
 ##     version: "0.1.0",
 ##     description: "handy string helpers",
 ##     license: "MIT",
+##     author: "Jane",
 ##     main: "src/myutils.kup",
 ##     dependencies: {
 ##       otherlib: ">= 0.2.0"
@@ -25,8 +26,9 @@
 ##
 ## Only `name` is required. `version` may be empty (datpkgr discovers real
 ## versions from git tags at install time). `main` defaults at resolution
-## time to `src/<name>.kup`, falling back to `<name>.kup`; the raw value
-## (when present) is kept in `extra["main"]`. The manifest is parsed, never
+## time to `src/<name>.kup`, falling back to `<name>.kup`; `author` is
+## optional metadata — both raw values are kept in `extra["main"]` and
+## `extra["author"]`. The manifest is parsed, never
 ## evaluated: no VM runs, so this module stays threads-free and importable
 ## from unit tests under default flags.
 
@@ -116,9 +118,12 @@ proc parsePackageManifest*(content: string, path: string): Manifest =
     raise manifestErr(path, "\"name\" is required")
   let version = obj.stringField(path, "version")
   let main = obj.stringField(path, "main")
+  let author = obj.stringField(path, "author")
   var extra = newJObject()
   if main.len > 0:
     extra["main"] = newJString(main)
+  if author.len > 0:
+    extra["author"] = newJString(author)
   Manifest(path: path, name: name, version: version,
     description: obj.stringField(path, "description"),
     license: obj.stringField(path, "license"),

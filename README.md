@@ -53,6 +53,7 @@ Scripting
   conf [command]          run a config.kup, optionally executing one configured command
 
 Packages
+  pkg init [name] [--yes] scaffold a new kup package (package.kup + src/<name>.kup)
   pkg install <spec>      install a package by name, git URL (--url=... pins a source URL)
   pkg remove <name> [ver] uninstall a package (one version, or all)
   pkg update [name]       update one package, or all when omitted
@@ -140,50 +141,29 @@ echo pair("hi", 42)     # 42
 ```
 
 ### Build Standard Library
-Only `system` is statically linked into the `dfkup` binary. Every other
-standard module (`json`, `yaml`, `qr`, `http`, ... — 30 in total) ships as
-a prebuilt `libdfkup_<name>` dylib shard inside the release archive,
-loaded on the first `import "std/<name>"`. Scripts that import nothing
-pay nothing.
+The full standard library (`json`, `yaml`, `qr`, `http`, ... — 38 modules
+under `std/*`) is compiled into the `dfkup` binary as Nim sources
+(`src/lang/lowlibs/lib*.nim`, wired by `src/lang/stdlib_all.nim`). The
+modules are registered lazily: a module's procs are installed into the
+script only on the first `import "std/<name>"`, so scripts that import
+nothing pay no per-module init work. There are no shard dylibs to build
+or ship.
 
-The shards are built from the [stdlib](https://github.com/dfkup/stdlib)
-repo at workflow level (no nimble task, and no `requires "stdkups"` in
-`dfkup.nimble`). Each release packages them next to the binary, and the
-host locates them via `stdlibLibPath`: home libraries first
-(`~/.dfkup/libraries`, `DFKUP_HOME`-aware), then next to the binary. On
-Windows the extension is `.dll`, on Linux `.so`.
+`~/.dfkup/libraries` (`DFKUP_HOME`-aware) stays reserved for user-built
+native libraries.
 
 ### Install from a release
-Each release archive holds the binary plus a `libraries/` dir with every
-prebuilt shard. Move it into place and every dfkup binary on the machine
-picks the shards up:
+Each release archive holds a single self-contained `dfkup` binary; there
+is no `libraries/` directory to move:
 ```sh
 tar xzf dfkup_macos-arm64.tar.gz
-mv libraries ~/.dfkup/libraries
 ```
-(`DFKUP_HOME` overrides `~/.dfkup`.) Running straight from the extracted
-archive also works — the loader probes `libraries/` beside the binary.
-
-Low-level users can build the shards themselves from a stdlib checkout
-(a plain `nim c -r` program; it generates one wrapper per shard from the
-template and compiles with the same flags as the host,
-`--threads:on --mm:arc`, uniform across the dylib boundary):
-
-```sh
-# from a stdkups checkout (dfkup resolves via clue, develop wins locally)
-nim c -r tools/build_shards.nim --out=dist/shards
-
-# single shard, explicit dfkup sources
-nim c -r tools/build_shards.nim --dfkup-src=../dfkup --out=dist/shards --libs=qr,json
-```
-
-Requirements: Nim on `PATH`, the shard dependencies resolvable by clue
-(`clue install --depsOnly` in the stdlib checkout), and the dfkup
-sources for `lang/transformers` and `lang/parser` — a checkout, or the
-published package (`clue install dfkup --build`).
 
 ### Packages
-Powered by [datpkgr](https://github.com/openpeeps/datpkgr). The first `pkg`
+Powered by [datpkgr](https://github.com/openpeeps/datpkgr). Scaffold one with
+`dfkup pkg init [name]` (add `--yes` to skip the prompts) — it writes
+`package.kup` plus a `src/<name>.kup` starter that `import "pkg/<name>"`
+loads. The first `pkg`
 command creates the `~/.dfkup` home (`DFKUP_HOME` overrides it):
 
 ```
@@ -191,7 +171,7 @@ command creates the `~/.dfkup` home (`DFKUP_HOME` overrides it):
   dfkup.db, versions.db   package-manager databases
   packages/<name>/<ver>/  installed kup packages
   develop/<name>          editable installs (symlinks)
-  libraries/              shared libraries (stdlib dylibs live here)
+  libraries/              shared libraries (reserved for user-built native libs)
 ```
 
 A kup package is a source tree declared by `package.kup`:
@@ -232,7 +212,7 @@ DFkup is built on top of [VanCode, a modular CodeGen, VM and JIT compiler](https
 - [x] Lexer (`tests/test_lexer.nim`)
 - [x] Parser with AST output (`dfkup ast`, `tests/test_parser.nim`)
 - [x] VanCode wiring — bytecode compiler, VM and JIT, on by default (`--nojit` opts out; `tests/test_vm.nim`)
-- [x] Standard library — 39 `std/*` modules, 5 linked in, rest as dylib shards
+- [x] Standard library — 39 `std/*` modules compiled into the binary, initialized lazily on first import
 - [x] Package manager (`pkg/` imports, `dfkup pkg` on datpkgr)
 - [x] Config files (`config.kup` via `dfkup conf`)
 - [x] Node.js native addon via denim (`dfkup` on npm, lives in the [dfkup-js](https://github.com/dfkup/dfkup-js) repo)

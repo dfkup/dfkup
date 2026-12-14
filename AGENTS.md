@@ -11,9 +11,9 @@ What it can do:
 - Scripting with typed variables (`var` mutable, `let` immutable, `const` compile-time), functions with return types and generics, first-class calls with positional and named arguments
 - Control flow: `if` / `elif` / `else`, `while`, `for` over ranges and iterators, `break` / `continue`, stackful coroutines via `async func` / `yield` / `await` / `dispatch` / `then`
 - Data: ints, floats, strings (single/double/backtick, `$var` interpolation), arrays, JSON-like objects, enums, generics (`array[int]`, `array[array[int]]`)
-- Standard library: `system` linked in by default plus ~30 `std/*` modules loaded on first `import` (scripts that import nothing pay nothing) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`
+- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
-- Packaging and config: `dfkup pkg install/remove/update/list/develop/prune/refresh` packages via `import "pkg/<name>"`, plus `config.kup` files via `dfkup conf`
+- Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
 - Tooling: `dfkup run <script.dfkup>`, `dfkup exec <code>`, `dfkup ast <script.dfkup>` (with `--dumptree`)
 
 Run scripts from the repo with the built binary at `bin/dfkup`.
@@ -384,8 +384,9 @@ Available modules: `json`, `yaml`, `strings`, `sequtils`, `http`,
 `bson`, `colors`, `qr`, `nanoid`, `llm`, `httpclient`, `xml`, `feed`,
 `ical`, `css`, `svg`, `markdown`, `strongpwd`, `twofa`, `fswatch`,
 `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`,
-`html`, `path`. `system`, `json`, `strings`, `sequtils` and `regex`
-are linked into the binary; the rest load from shards.
+`html`, `path`. All of them are compiled into the binary
+(`src/lang/lowlibs`, wired by `src/lang/stdlib_all.nim`) and initialize
+lazily on the first `import`.
 
 ### Built-in Functions: JSON
 

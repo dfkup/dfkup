@@ -27,20 +27,16 @@ export toJson
 
 import ./lang/[parser]
 import ./lang/stdlib_loader
+import ./lang/stdlib_all
 import ./pkg/pkgman
+import ./pkg/pkginit
 import ./lang/lowlibs/libsystem
-## NB: `system`, `json`, `strings`, `sequtils` and `regex` are
-## statically linked (`lang/lowlibs`). Every other stdlib
-## (`yaml`, `http`, `cli`, `config`,
-## `browser`, `toml`, `uuid`, `dotenv`, `csv`, `bson`,
-## `colors`, `qr`, `nanoid`, `llm`, `httpclient`, `xml`, `feed`,
-## `ical`, `css`, `svg`, `markdown`, `strongpwd`, `twofa`, `fswatch`,
-## `algos`, `bench`) resolves at runtime through `stdlibLoader`
-## (dylib shards built by stdkups `tools/build_shards.nim`, invoked from
-## the GitHub workflows); importing them here
-## would statically link their dependency chains into every `dfkup`
-## process — notably `powpow/net/tls` (`-lssl -lcrypto`), which dyld
-## then loads and initializes on every startup, even for `echo 1`.
+import ./lang/lowlibs/libconfig
+## NB: `system`, `json`, `strings`, `sequtils` and `regex` plus every
+## `lowlibs/lib*` module are compiled into the dfkup binary via
+## `lang/stdlib_all`. The module's procs are registered only when a script
+## first imports `std/<name>` (or `conf` loads `config`), so scripts that
+## import nothing pay no per-module init work.
 
 import pkg/openparser/json
 
@@ -86,16 +82,14 @@ proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetec
 
   var stdlibs: StandardLibrary = newTable[string, ModuleLibrary]()
 
-  # Every stdlib except `system`, `json`, `strings`, `sequtils` and
-  # `regex` loads from a shard dylib via `stdlibLoader`
-  # (see `src/lang/stdlib_loader.nim`); those five are served in-image.
-  # Scripts that import nothing pay nothing; the table above stays empty
-  # and only fills with vancode's own cache entries as dylibs load.
+  # All stdlibs are compiled in through `lang/stdlib_all` and register
+  # lazily: a `std/<name>` import initializes its module on first request.
+  # Scripts that import nothing skip every module's init work.
 
   if autoloadConfig:
     # `conf` mode makes `config({...})` available without an explicit
     # `import "std/config"`. Ordinary scripts still resolve `config` only
-    # through that import. The dylib loads here, before compilation.
+    # through that import. The module initializes here, before compilation.
     module.importModule(loadStdlibModule("config", script, systemModule),
       "config")
 
@@ -125,13 +119,6 @@ proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetec
     gen.genScript(program, none(string))
   except CatchableError as e:
     raise newException(DfkupError, e.msg)
-  # Retain compiler state when a stdlib dylib was loaded: tearing down
-  # objects adopted across the dylib boundary faults (host dispose of a
-  # dylib-owned graph member with a nil runtime-type pointer). Retaining
-  # is safe for a run-once CLI (the OS reclaims everything at exit) and
-  # a no-op for runs without dylib imports. See plans/stdlib-dylibs.md.
-  if stdlibDynlibLoaded():
-    GC_ref(gen)
 
   var prefs = VMPreferences(enableHotCodeDetection : enableHotCodeDetection)
   var vmInstance = newVirtualMachine(prefs)
@@ -142,7 +129,7 @@ proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetec
     # and run hot procs natively under `--nojit`.
     if enableHotCodeDetection:
       installJit(vmInstance)
-  # Hand the VM to dylibs that re-enter it (libhttp server callbacks).
+  # Hand the VM to stdlib hooks that re-enter it (libhttp server callbacks).
   # Factories load at compile time above, before any VM exists.
   setStdlibVms(cast[pointer](vmInstance))
   
@@ -159,7 +146,7 @@ proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetec
     # a script that aborts, errors, or is interrupted never reaches its own
     # `close(browser)`, and a browser handle's destructor only unrefs. Without
     # this a failed run leaves headless Chrome processes behind.
-    # `browser` is a dylib now; its cleanup hook runs via cleanupStdlibs.
+    # `browser` registers its cleanup hook via `cleanupStdlibs`.
     cleanupStdlibs()
 
 proc runScript*(code: string, sourcePath = "script.dfkup", enableHotCodeDetection: bool = true): string =
@@ -178,21 +165,21 @@ proc runConfigFile*(path: string, command = "",
   ## `command`, it executes the matching string from the config's `commands`
   ## object through the system shell and returns the captured output.
   ##
-  ## Loader calls are module-qualified (`stdlib_loader.clearActiveConfig`,
-  ## etc.): the static stdlib bundle (`lang/lowlibs/liball`) provides
-  ## identically-named helpers, so bare names would be ambiguous.
-  stdlib_loader.clearActiveConfig()
+  ## Loader calls are unqualified here: `libconfig` is compiled into the
+  ## binary via `lang/stdlib_all`, so it shares this module's heap and
+  ## process-global active config directly (no dylib symbol lookup).
+  clearActiveConfig()
   try:
     result = exec(readFile(path), path, false, enableHotCodeDetection,
       autoloadConfig = true)
     if command.len == 0:
       return result
-    let cfg = stdlib_loader.takeActiveConfig()
+    let cfg = takeActiveConfig()
     if cfg == nil:
       raise newException(DfkupError, path & ": no config declaration found")
     let commandText =
       try:
-        stdlib_loader.findConfigCommand(cfg, command)
+        findConfigCommand(cfg, command)
       except ValueError as e:
         raise newException(DfkupError, path & ": " & e.msg)
     let shellResult = osproc.execCmdEx(commandText,
@@ -203,7 +190,7 @@ proc runConfigFile*(path: string, command = "",
         shellResult.output)
     result = shellResult.output
   finally:
-    stdlib_loader.clearActiveConfig()
+    clearActiveConfig()
 
 when isMainModule and not defined(napibuild):
   #
@@ -251,6 +238,7 @@ when isMainModule and not defined(napibuild):
     echo "  conf [command]          " & grey("run a config.kup, optionally executing one configured command")
     echo ""
     echo label("Packages")
+    echo "  pkg init [name] [--yes]   " & grey("scaffold a new kup package in this directory")
     echo "  pkg install <spec>      " & grey("install a package by name, git URL (--url=... pins a source URL)")
     echo "  pkg remove <name> [ver] " & grey("uninstall a package (one version, or all)")
     echo "  pkg update [name]       " & grey("update one package, or all when omitted")
@@ -331,8 +319,9 @@ when isMainModule and not defined(napibuild):
     return 0
 
   proc printPkgHelp() =
-    echo "usage: dfkup pkg <install|remove|update|list|develop|prune|refresh> [args]"
+    echo "usage: dfkup pkg <init|install|remove|update|list|develop|prune|refresh> [args]"
     echo ""
+    echo "  init [name] [--yes]           " & grey("scaffold a package.kup + src/<name>.kup starter")
     echo "  install <spec> [--url=...]  " & grey("install by registry name, git URL, or name + source URL")
     echo "  remove <name> [version]     " & grey("uninstall one version, or all versions")
     echo "  update [name]               " & grey("update one package, or all")
@@ -341,11 +330,25 @@ when isMainModule and not defined(napibuild):
     echo "  prune                       " & grey("remove orphaned packages")
     echo "  refresh                     " & grey("re-download registry data")
 
-  proc runPkg(args: seq[string], pkgUrl: string): int =
+  proc runPkg(args: seq[string], pkgUrl: string, yesMode: bool): int =
     ## Package management on the ~/.dfkup home (DFKUP_HOME overrides).
     if args.len == 0:
       printPkgHelp()
       return 1
+    case args[0]
+    of "init":
+      if args.len > 2:
+        echo errPrefix() & " usage: dfkup pkg init [name] [--yes]"
+        return 1
+      let name = if args.len > 1: args[1] else: ""
+      try:
+        if pkgInit(name, yesMode):
+          return 0
+      except CatchableError as e:
+        echo errPrefix() & " " & e.msg
+      return 1
+    else:
+      discard
     let cfg = newDfkupPkgConfig()
     case args[0]
     of "install":
@@ -432,6 +435,7 @@ when isMainModule and not defined(napibuild):
     var showHelp = false
     var showVersion = false
     var pkgUrl = ""
+    var pkgYes = false
     var p = initOptParser(commandLineParams())
     for kind, key, val in p.getopt():
       case kind
@@ -452,6 +456,8 @@ when isMainModule and not defined(napibuild):
           dumptree = val notin ["false", "0"]
         of "url":
           pkgUrl = val
+        of "yes", "y":
+          pkgYes = val notin ["false", "0"]
         else:
           echo errPrefix() & " unknown option --" & key
           printHelp()
@@ -504,7 +510,7 @@ when isMainModule and not defined(napibuild):
       return runConf(confCommand)
     of "pkg":
       # package management on the ~/.dfkup home
-      return runPkg(positionals, pkgUrl)
+      return runPkg(positionals, pkgUrl, pkgYes)
     else:
       # default command: a bare script path runs like `run <script>`
       if positionals.len == 0 and fileExists(command):

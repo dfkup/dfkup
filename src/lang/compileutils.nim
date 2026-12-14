@@ -7,10 +7,9 @@
 
 ## Host helper: parse and compile inline dfkup source into a live script.
 ##
-## Used by `libsystem` for its inline iterators. The stdkups repo carries
-## its own copy for the `llm` shard (which compiles coroutine helpers at
-## init time); the two copies are intentionally independent so neither
-## package depends on the other.
+## Used by `libsystem` for its inline iterators. `src/lang/lowlibs/compileutils.nim`
+## is the equivalent copy for the `llm` module; both resolve the same host
+## parser.
 
 import std/options
 import pkg/vancode/interpreter/[ast, codegen, chunk, sym, value]

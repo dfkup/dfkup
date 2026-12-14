@@ -9,7 +9,8 @@
 ##
 ## Owns the `~/.dfkup` home (`DFKUP_HOME` overrides it): datpkgr keeps its
 ## databases, `packages/`, `develop/` and caches there, and dfkup adds
-## `libraries/` for shared libraries (see `stdlibLibPath`). The home is
+## `libraries/` for shared libraries (reserved for user-built native
+## libraries; stdlibs are compiled into the binary). The home is
 ## created on the first package operation - there is no setup step.
 ##
 ## Packages are kup source trees declared by `package.kup` (see

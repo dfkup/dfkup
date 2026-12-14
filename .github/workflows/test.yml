@@ -6,16 +6,6 @@ jobs:
     with:
       nim-version: stable
       os: '[{"os":"ubuntu-latest"},{"os":"macos-latest"}]'
-      # The stdkups shards live in a separate repo (github.com/dfkup/stdlib),
-      # used here as plain sources, not as a package: dfkup has no
-      # `requires "stdkups"`. Clone it and resolve its dependencies so the
-      # shard builder finds every (transitive) dep in the clue store.
-      # Every shard is then built before `clue test` because the
-      # config/runtime tests execute scripts through `src/dfkup.exec`,
-      # which loads dylibs.
-      pre-install-command: |
-        git clone --depth 1 https://github.com/dfkup/stdlib.git /tmp/stdkups
-        cd /tmp/stdkups && clue install --depsOnly
-      pre-test-command: |
-        clue build /tmp/stdkups/tools/build_shards.nim -o /tmp/build_shards &&
-        /tmp/build_shards --stdkups=/tmp/stdkups --dfkup-src="$GITHUB_WORKSPACE" --out="$GITHUB_WORKSPACE/bin/stdlib"
+      # The full stdlib is vendored under src/lang/lowlibs and compiled
+      # into the binary; `clue install` resolves its dependencies from
+      # dfkup.nimble. No shard build step is needed.

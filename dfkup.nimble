@@ -16,17 +16,24 @@ binDir        = "bin"
 requires "nim >= 2.2.0"
 requires "vancode >= 0.2.14"
 requires "datpkgr >= 0.1.9"
+requires "semver >= 1.2.3"
 requires "dynasm >= 0.1.0"
 requires "openparser >= 0.3.10"
 requires "voodoo >= 0.2.3"
-# requires "https://github.com/dfkup/stdkups"
-
-# Shard dylibs are built at workflow level from the separate stdkups repo
-# (dfkup/stdlib `tools/build_shards.nim`); the CLI never links stdkups
-# (the `stdkups` feature above stays inactive so plain installs never see
-# it). The node addon (dfkup-js repo) statically links the same sources
-# under `napibuild` instead — see `src/dfkup.nims` and
-# `src/lang/lowlibs/liball.nim`.
+# Vendored stdkups stdlib wrappers under src/lang/lowlibs need these:
+requires "marvdown >= 0.2.4"
+requires "supranim"
+requires "blackpaper >= 0.2.0"
+requires "nimcypher >= 0.2.5"
+requires "twofa >= 0.1.0"
+requires "powpow >= 0.2.2"
+requires "chopchop >= 0.1.0"
+requires "chachachat >= 0.1.0"
+requires "bigints >= 1.0.0"
+# The full stdlib (vendored `src/lang/lowlibs/lib*` modules) is compiled
+# into the dfkup binary via `src/lang/stdlib_all.nim` and registered lazily
+# on first `import "std/<name>"` (see `src/lang/stdlib_loader.nim`).
+# `~/.dfkup/libraries` stays reserved for user-built native libraries.
 # See "Build Standard Library" in the README.
 
 # Pinned: flysystem 0.2.1 rewired the local driver onto POSIX-only

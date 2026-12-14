@@ -5,9 +5,9 @@ import ./lowlibs/libsystem
 import ./stdlib_loader
 
 proc newStdlibs*(script: Script, systemModule: Module): StandardLibrary =
-  ## Only `system` is statically linked; every other stdlib loads from
-  ## its shard dylib on first import (see `loadStdlibFactory`). The
-  ## table starts empty and fills from vancode's cache as dylibs load.
+  ## All stdlibs are compiled into the binary via `stdlib_all` and
+  ## initialize lazily on first import (see `loadStdlibFactory`). The
+  ## table starts empty and fills from vancode's cache as modules load.
   result = newTable[string, ModuleLibrary]()
   discard script
   discard systemModule

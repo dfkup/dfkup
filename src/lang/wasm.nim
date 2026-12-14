@@ -9,9 +9,9 @@
 ## playground (no Emscripten; pure wasm via the WASI SDK + a JS shim).
 ##
 ## Only the image-linked lowlibs (`system`, `json`, `strings`, `sequtils`,
-## `regex`) are available: every other `std/*` module loads from a dylib
-## shard on native targets, and there is no `dlopen` in the browser.
-## Filesystem, shell, environment and process builtins are compiled out of
+## `regex`) are available: the full stdlib is compiled into native
+## binaries via `lang/stdlib_all`, but the browser playground does not
+## link that graph. Filesystem, shell, environment and process builtins are compiled out of
 ## `system` under `-d:wasm` (see `lang/lowlibs/libsystem`), `echo` output
 ## is captured into `wasmEchoBuf`, and scripts run on the VM only
 ## (the DynASM JIT emits native machine code and stays off).
@@ -57,8 +57,8 @@ proc takeOk(output: string): cint =
 
 proc wasmStdlibFactory(name: string): ModuleLibrary =
   ## Serve the five image-linked lowlibs; anything else is unavailable
-  ## (no dylib loading in the browser playground, so factory is nil and
-  ## vancode reports the import error itself).
+  ## (the wasm playground does not link `lang/stdlib_all`, so factory is
+  ## nil and vancode reports the import error itself).
   case name
   of "json", "strings", "sequtils", "regex":
     var cached: Module = nil
