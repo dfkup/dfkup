@@ -16,22 +16,22 @@ proc initPlist*(script: Script, module: Module) =
 
   script.addProc(module, "parsePlist", @[paramDef("s", ttyString)], ttyJson,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parsePlist(args[0].stringVal[]))
+      result = initValue(parsePlist(strFlat(args[0])))
   )
 
   script.addProc(module, "parsePlistFile", @[paramDef("path", ttyString)], ttyJson,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parsePlistFile(args[0].stringVal[]))
+      result = initValue(parsePlistFile(strFlat(args[0])))
   )
 
   script.addProc(module, "parseXmlPlist", @[paramDef("s", ttyString)], ttyJson,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parseXmlPlist(args[0].stringVal[]))
+      result = initValue(parseXmlPlist(strFlat(args[0])))
   )
 
   script.addProc(module, "parseXmlPlistFile", @[paramDef("path", ttyString)], ttyJson,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parseXmlPlistFile(args[0].stringVal[]))
+      result = initValue(parseXmlPlistFile(strFlat(args[0])))
   )
 
   script.addProc(module, "toXmlPlist", @[paramDef("node", ttyJson)], ttyString,

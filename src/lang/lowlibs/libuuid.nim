@@ -64,7 +64,7 @@ proc nodeArg(args: StackView, argc: int): Node6 =
   # length on the pointer.
   if argc >= 1:
     if args[0].typeId == tyString:
-      return toNode(args[0].stringVal[])
+      return toNode(strFlat(args[0]))
     if args[0].typeId == tyInt:
       return toNode($args[0].intVal)
   result = toNode("")
@@ -101,8 +101,8 @@ proc initUuid*(script: Script, module: Module) =
     @[paramDef("name", ttyString),
       paramDef("namespace", ttyString, initValue("dns"))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV3(namespaceArg(args[1].stringVal[]),
-        args[0].stringVal[])))
+      result = initValue($newUuidV3(namespaceArg(strFlat(args[1])),
+        strFlat(args[0]))))
 
   script.addProc(module, "uuidV4", returnTy = ttyString,
     impl = proc (args: StackView, argc: int): Value =
@@ -112,8 +112,8 @@ proc initUuid*(script: Script, module: Module) =
     @[paramDef("name", ttyString),
       paramDef("namespace", ttyString, initValue("dns"))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV5(namespaceArg(args[1].stringVal[]),
-        args[0].stringVal[])))
+      result = initValue($newUuidV5(namespaceArg(strFlat(args[1])),
+        strFlat(args[0]))))
 
   script.addProc(module, "uuidV6",
     @[paramDef("node", ttyString, initValue(""))], ttyString,
@@ -126,7 +126,7 @@ proc initUuid*(script: Script, module: Module) =
 
   script.addProc(module, "uuidV8", @[paramDef("data", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV8(hexToBytes16(args[0].stringVal[]))))
+      result = initValue($newUuidV8(hexToBytes16(strFlat(args[0])))))
 
   script.addProc(module, "nilUuid", returnTy = ttyString,
     impl = proc (args: StackView, argc: int): Value =
@@ -156,7 +156,7 @@ proc initUuid*(script: Script, module: Module) =
   script.addProc(module, "uuidNamespace", @[
       paramDef("name", ttyString, initValue("dns"))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue($namespaceArg(args[0].stringVal[])))
+      result = initValue($namespaceArg(strFlat(args[0]))))
 
   #
   # Inspection
@@ -164,29 +164,29 @@ proc initUuid*(script: Script, module: Module) =
 
   script.addProc(module, "parseUuid", @[paramDef("s", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid(args[0].stringVal[])))
+      result = initValue($parseUuid(strFlat(args[0]))))
 
   script.addProc(module, "isValidUuid", @[paramDef("s", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(isValidUuid(args[0].stringVal[])))
+      result = initValue(isValidUuid(strFlat(args[0]))))
 
   script.addProc(module, "uuidVersion", @[paramDef("s", ttyString)], ttyInt,
     proc (args: StackView, argc: int): Value =
-      result = initValue(parseUuid(args[0].stringVal[]).version().int64))
+      result = initValue(parseUuid(strFlat(args[0])).version().int64))
 
   script.addProc(module, "uuidVariant", @[paramDef("s", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(variantName(parseUuid(args[0].stringVal[]).variant())))
+      result = initValue(variantName(parseUuid(strFlat(args[0])).variant())))
 
   script.addProc(module, "isNilUuid", @[paramDef("s", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(parseUuid(args[0].stringVal[]).isNil()))
+      result = initValue(parseUuid(strFlat(args[0])).isNil()))
 
   script.addProc(module, "uuidEquals",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(parseUuid(args[0].stringVal[]) ==
-        parseUuid(args[1].stringVal[])))
+      result = initValue(parseUuid(strFlat(args[0])) ==
+        parseUuid(strFlat(args[1]))))
 
   #
   # Bytes and hex
@@ -194,8 +194,8 @@ proc initUuid*(script: Script, module: Module) =
 
   script.addProc(module, "uuidBytes", @[paramDef("s", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(bytesToHex(parseUuid(args[0].stringVal[]).bytes)))
+      result = initValue(bytesToHex(parseUuid(strFlat(args[0])).bytes)))
 
   script.addProc(module, "uuidFromHex", @[paramDef("hex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid(args[0].stringVal[])))
+      result = initValue($parseUuid(strFlat(args[0]))))

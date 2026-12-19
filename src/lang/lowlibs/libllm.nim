@@ -185,9 +185,9 @@ proc initLlm*(script: Script, module: Module) =
     returnTy = ttyPointer, returnTySym = sessionTy,
     impl = proc (args: StackView, argc: int): Value =
       let
-        baseUrl = args[0].stringVal[]
-        apiKey = args[1].stringVal[]
-        model = args[2].stringVal[]
+        baseUrl = strFlat(args[0])
+        apiKey = strFlat(args[1])
+        model = strFlat(args[2])
       if baseUrl.len == 0:
         raise newException(LlmBindError, "llmNewClient needs a baseUrl")
       if model.len == 0:
@@ -200,14 +200,14 @@ proc initLlm*(script: Script, module: Module) =
     returnTy = ttyPointer, returnTySym = sessionTy,
     impl = proc (args: StackView, argc: int): Value =
       result = sessionValue(LlmSession(inner: newOpenRouterClient(
-        args[0].stringVal[], args[1].stringVal[]))))
+        strFlat(args[0]), strFlat(args[1])))))
 
   script.addProc(module, "llmOpenCodeClient",
     params = @[paramDef("apiKey", ttyString), paramDef("model", ttyString)],
     returnTy = ttyPointer, returnTySym = sessionTy,
     impl = proc (args: StackView, argc: int): Value =
       result = sessionValue(LlmSession(inner: newOpenCodeClient(
-        args[0].stringVal[], args[1].stringVal[]))))
+        strFlat(args[0]), strFlat(args[1])))))
 
   script.addProc(module, "llmModel",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyString,
@@ -236,7 +236,7 @@ proc initLlm*(script: Script, module: Module) =
       let c = sessionAt(args, 0)
       let j = LlmRequest(client: c.inner)
       let opts = parseOpts(if argc > 2: args[2].jsonVal else: newJObject())
-      j.future = c.inner.chat(args[1].stringVal[], opts, j.makeStreamCb())
+      j.future = c.inner.chat(strFlat(args[1]), opts, j.makeStreamCb())
       result = requestValue(j))
 
   script.addProc(module, "llmStep",
@@ -324,7 +324,7 @@ proc initLlm*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let c = sessionAt(args, 0)
       c.conv = newConversation(c.inner, nil,
-        (if argc > 1: args[1].stringVal[] else: "New Conversation")))
+        (if argc > 1: strFlat(args[1]) else: "New Conversation")))
 
   script.addProc(module, "llmAddMessage",
     params = @[paramDef("client", ttyPointer), paramDef("role", ttyString),
@@ -336,14 +336,14 @@ proc initLlm*(script: Script, module: Module) =
         raise newException(LlmBindError,
           "call llmNewConversation before llmAddMessage")
       let role =
-        case args[1].stringVal[]
+        case strFlat(args[1])
         of "user": UserMessageRole.user
         of "assistant": UserMessageRole.assistant
         of "system": UserMessageRole.system
         else: raise newException(LlmBindError,
-          "unknown role: " & args[1].stringVal[] &
+          "unknown role: " & strFlat(args[1]) &
           " (expected user, assistant or system)")
-      c.conv.addMessage(role, args[2].stringVal[]))
+      c.conv.addMessage(role, strFlat(args[2])))
 
   script.addProc(module, "llmHistory",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyJson,

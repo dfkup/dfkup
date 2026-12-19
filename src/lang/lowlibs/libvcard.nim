@@ -18,7 +18,7 @@ proc initVcard*(script: Script, module: Module) =
 
   script.addProc(module, "parseVCard", @[paramDef("s", ttyString)], ttyPointer,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseVCard(args[0].stringVal[]))
+      result = initValue(tyPointer, parseVCard(strFlat(args[0])))
   )
 
   script.addProc(module, "toVCard", @[paramDef("card", ttyPointer)], ttyString,
@@ -107,20 +107,20 @@ proc initVcard*(script: Script, module: Module) =
 
   script.addProc(module, "isVCardDate", @[paramDef("s", ttyString)], ttyBool,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(isVCardDate(args[0].stringVal[]))
+      result = initValue(isVCardDate(strFlat(args[0])))
   )
 
   script.addProc(module, "isVCardDateTime", @[paramDef("s", ttyString)], ttyBool,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(isVCardDateTime(args[0].stringVal[]))
+      result = initValue(isVCardDateTime(strFlat(args[0])))
   )
 
   script.addProc(module, "escapeVCardText", @[paramDef("s", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(escapeVCardText(args[0].stringVal[]))
+      result = initValue(escapeVCardText(strFlat(args[0])))
   )
 
   script.addProc(module, "unescapeVCardText", @[paramDef("s", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(unescapeVCardText(args[0].stringVal[]))
+      result = initValue(unescapeVCardText(strFlat(args[0])))
   )

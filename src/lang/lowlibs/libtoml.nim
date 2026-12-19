@@ -44,41 +44,41 @@ proc initToml*(script: Script, module: Module) =
 
   script.addProc(module, "parseToml", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapNode(parseTOML(args[0].stringVal[])))
+      result = wrapNode(parseTOML(strFlat(args[0]))))
 
   script.addProc(module, "parseTomlFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapNode(parseTOML(readFile(args[0].stringVal[]))))
+      result = wrapNode(parseTOML(readFile(strFlat(args[0])))))
 
   script.addProc(module, "get", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapNode(getNode(args[0]).get(args[1].stringVal[])))
+      result = wrapNode(getNode(args[0]).get(strFlat(args[1]))))
 
   script.addProc(module, "getStr", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(args[1].stringVal[]).getStr()))
+      result = initValue(getNode(args[0]).get(strFlat(args[1])).getStr()))
 
   script.addProc(module, "getInt", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyInt,
     proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(args[1].stringVal[]).getInt()))
+      result = initValue(getNode(args[0]).get(strFlat(args[1])).getInt()))
 
   script.addProc(module, "getFloat", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyFloat,
     proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(args[1].stringVal[]).getFloat()))
+      result = initValue(getNode(args[0]).get(strFlat(args[1])).getFloat()))
 
   script.addProc(module, "getBool", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(args[1].stringVal[]).getBool()))
+      result = initValue(getNode(args[0]).get(strFlat(args[1])).getBool()))
 
   script.addProc(module, "getArray", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let n = getNode(args[0]).get(args[1].stringVal[])
+      let n = getNode(args[0]).get(strFlat(args[1]))
       if n != nil and n.kind == tvkArray:
         result = initValue(tomlToJson(n))
       else:
@@ -87,7 +87,7 @@ proc initToml*(script: Script, module: Module) =
   script.addProc(module, "hasKey", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(args[1].stringVal[]) != nil))
+      result = initValue(getNode(args[0]).get(strFlat(args[1])) != nil))
 
   script.addProc(module, "getToml", @[paramDef("data", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =

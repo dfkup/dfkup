@@ -17,21 +17,21 @@ proc initFuzzy*(script: Script, module: Module) =
   script.addProc(module, "fuzzyScore",
     @[paramDef("query", ttyString), paramDef("candidate", ttyString)], ttyFloat,
     impl = proc (args: StackView, argc: int): Value =
-      let r = fuzzyScore(args[0].stringVal[], args[1].stringVal[])
+      let r = fuzzyScore(strFlat(args[0]), strFlat(args[1]))
       result = initValue(float64(r.score))
   )
 
   script.addProc(module, "fuzzyMatched",
     @[paramDef("query", ttyString), paramDef("candidate", ttyString)], ttyBool,
     impl = proc (args: StackView, argc: int): Value =
-      let r = fuzzyScore(args[0].stringVal[], args[1].stringVal[])
+      let r = fuzzyScore(strFlat(args[0]), strFlat(args[1]))
       result = initValue(r.matched)
   )
 
   script.addProc(module, "fuzzyPositions",
     @[paramDef("query", ttyString), paramDef("candidate", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
-      let r = fuzzyScore(args[0].stringVal[], args[1].stringVal[])
+      let r = fuzzyScore(strFlat(args[0]), strFlat(args[1]))
       var parts: seq[string]
       for p in r.positions: parts.add($p)
       result = initValue(parts.join(","))
@@ -40,8 +40,8 @@ proc initFuzzy*(script: Script, module: Module) =
   script.addProc(module, "fuzzySearch",
     @[paramDef("query", ttyString), paramDef("candidates", ttyString)], ttyJson,
     impl = proc (args: StackView, argc: int): Value =
-      let query = args[0].stringVal[]
-      let cands = args[1].stringVal[].splitLines()
+      let query = strFlat(args[0])
+      let cands = strFlat(args[1]).splitLines()
       let res = fuzzySearch(query, cands)
       var arr = newJArray()
       for m in res:

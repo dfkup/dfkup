@@ -32,5 +32,5 @@ proc initNanoId*(script: Script, module: Module) =
       paramDef("alphabet", ttyString),
       paramDef("size", ttyInt, initValue(defaultSize))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(customAlphabet(args[0].stringVal[],
+      result = initValue(customAlphabet(strFlat(args[0]),
         args[1].intVal.int)))

@@ -16,7 +16,7 @@ proc initHtml*(script: Script, module: Module) =
 
   script.addProc(module, "parseHtml", @[paramDef("s", ttyString)], ttyPointer,
     impl = proc (args: StackView, argc: int): Value =
-      let d = parseHtml(args[0].stringVal[])
+      let d = parseHtml(strFlat(args[0]))
       let r = new HtmlDocument
       r[] = d
       result = initValue(tyPointer, r)

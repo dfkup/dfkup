@@ -71,12 +71,12 @@ proc initCss*(script: Script, module: Module) =
 
   script.addProc(module, "parseCss", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, CssBox(sheet: parseCss(args[0].stringVal[])))
+      result = initValue(tyPointer, CssBox(sheet: parseCss(strFlat(args[0]))))
       result.objectVal.foreign.tag = "CSSStylesheet")
 
   script.addProc(module, "parseCssFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, CssBox(sheet: parseCss(readFile(args[0].stringVal[]))))
+      result = initValue(tyPointer, CssBox(sheet: parseCss(readFile(strFlat(args[0])))))
       result.objectVal.foreign.tag = "CSSStylesheet")
 
   script.addProc(module, "getCss", @[paramDef("sheet", ttyPointer)], ttyString,

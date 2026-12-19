@@ -58,37 +58,37 @@ proc initYaml*(script: Script, module: Module) =
 
   script.addProc(module, "parseYaml", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseYAML(args[0].stringVal[]))
+      result = initValue(tyPointer, parseYAML(strFlat(args[0])))
       result.objectVal.foreign.tag = "YAMLObject")
 
   script.addProc(module, "parseYamlFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseYAML(readFile(args[0].stringVal[])))
+      result = initValue(tyPointer, parseYAML(readFile(strFlat(args[0]))))
       result.objectVal.foreign.tag = "YAMLObject")
 
   script.addProc(module, "get", @[paramDef("data", ttyPointer), paramDef("key", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapNode(resolveNode(args[0], args[1].stringVal[]), "YamlNode"))
+      result = wrapNode(resolveNode(args[0], strFlat(args[1])), "YamlNode"))
 
   script.addProc(module, "getStr", @[paramDef("data", ttyPointer), paramDef("key", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(resolveNode(args[0], args[1].stringVal[]).getStr()))
+      result = initValue(resolveNode(args[0], strFlat(args[1])).getStr()))
 
   script.addProc(module, "getInt", @[paramDef("data", ttyPointer), paramDef("key", ttyString)], ttyInt,
     proc (args: StackView, argc: int): Value =
-      result = initValue(resolveNode(args[0], args[1].stringVal[]).getInt()))
+      result = initValue(resolveNode(args[0], strFlat(args[1])).getInt()))
 
   script.addProc(module, "getFloat", @[paramDef("data", ttyPointer), paramDef("key", ttyString)], ttyFloat,
     proc (args: StackView, argc: int): Value =
-      result = initValue(resolveNode(args[0], args[1].stringVal[]).getFloat()))
+      result = initValue(resolveNode(args[0], strFlat(args[1])).getFloat()))
 
   script.addProc(module, "getBool", @[paramDef("data", ttyPointer), paramDef("key", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(resolveNode(args[0], args[1].stringVal[]).getBool()))
+      result = initValue(resolveNode(args[0], strFlat(args[1])).getBool()))
 
   script.addProc(module, "getArray", @[paramDef("data", ttyPointer), paramDef("key", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let n = resolveNode(args[0], args[1].stringVal[])
+      let n = resolveNode(args[0], strFlat(args[1]))
       if n != nil and n.kind == yamlArray:
         result = initValue(yamlToJson(n))
       else:
@@ -96,7 +96,7 @@ proc initYaml*(script: Script, module: Module) =
 
   script.addProc(module, "hasKey", @[paramDef("data", ttyPointer), paramDef("key", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(resolveNode(args[0], args[1].stringVal[]) != nil))
+      result = initValue(resolveNode(args[0], strFlat(args[1])) != nil))
 
   script.addProc(module, "len", @[paramDef("data", ttyPointer)], ttyInt,
     proc (args: StackView, argc: int): Value =

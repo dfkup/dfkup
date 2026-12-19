@@ -37,12 +37,12 @@ proc initSvg*(script: Script, module: Module) =
 
   script.addProc(module, "parseSvg", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, SvgBox(doc: parseSvg(args[0].stringVal[])))
+      result = initValue(tyPointer, SvgBox(doc: parseSvg(strFlat(args[0]))))
       result.objectVal.foreign.tag = "SVGDocument")
 
   script.addProc(module, "parseSvgFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, SvgBox(doc: parseSvg(readFile(args[0].stringVal[]))))
+      result = initValue(tyPointer, SvgBox(doc: parseSvg(readFile(strFlat(args[0])))))
       result.objectVal.foreign.tag = "SVGDocument")
 
   script.addProc(module, "toSvg", @[paramDef("doc", ttyPointer)], ttyString,
@@ -61,4 +61,4 @@ proc initSvg*(script: Script, module: Module) =
       paramDef("tag", ttyString)], ttyInt,
     proc (args: StackView, argc: int): Value =
       result = initValue(countTag(getDoc(args[0]).root,
-        getSvgTag(args[1].stringVal[])).int64))
+        getSvgTag(strFlat(args[1]))).int64))

@@ -237,24 +237,24 @@ proc initAlgos*(script: Script, module: Module) =
 
   script.addProc(module, "bytesToHex", @[paramDef("bytes", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(hexEncode(args[0].stringVal[])))
+      result = initValue(hexEncode(strFlat(args[0]))))
 
   script.addProc(module, "hexToBytes", @[paramDef("hex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(toString(hexDecode(args[0].stringVal[]))))
+      result = initValue(toString(hexDecode(strFlat(args[0])))))
 
   script.addProc(module, "constantTimeEqual", @[paramDef("a", ttyString),
       paramDef("b", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(constantTimeEqual(toBytes(args[0].stringVal[]),
-        toBytes(args[1].stringVal[]))))
+      result = initValue(constantTimeEqual(toBytes(strFlat(args[0])),
+        toBytes(strFlat(args[1])))))
 
   script.addProc(module, "constantTimeEqualHex", @[paramDef("aHex", ttyString),
       paramDef("bHex", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
       ## Constant-time compare of two hex digests, e.g. a MAC check.
-      result = initValue(constantTimeEqual(hexDecode(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]))))
+      result = initValue(constantTimeEqual(hexDecode(strFlat(args[0])),
+        hexDecode(strFlat(args[1])))))
 
   # -------------------------------------------------------------------------
   # One-shot hashing
@@ -263,68 +263,68 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "blakeHex", @[paramDef("msg", ttyString),
       paramDef("size", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(blakeHex(args[0].stringVal[], args[1].intVal.int)))
+      result = initValue(blakeHex(strFlat(args[0]), args[1].intVal.int)))
 
   script.addProc(module, "blakeKeyedHex", @[paramDef("msg", ttyString),
       paramDef("keyHex", ttyString),
       paramDef("size", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(blakeKeyedHex(args[0].stringVal[],
-        toString(hexDecode(args[1].stringVal[])), args[2].intVal.int)))
+      result = initValue(blakeKeyedHex(strFlat(args[0]),
+        toString(hexDecode(strFlat(args[1]))), args[2].intVal.int)))
 
   script.addProc(module, "sha512Hex", @[paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sha512Hex(args[0].stringVal[])))
+      result = initValue(sha512Hex(strFlat(args[0]))))
 
   script.addProc(module, "sha256Hex", @[paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sha256Hex(args[0].stringVal[])))
+      result = initValue(sha256Hex(strFlat(args[0]))))
 
   script.addProc(module, "sha384Hex", @[paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sha384Hex(args[0].stringVal[])))
+      result = initValue(sha384Hex(strFlat(args[0]))))
 
   script.addProc(module, "md5Hex", @[paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       ## MD5 is here for legacy checksums only. Never use it for security.
-      result = initValue(md5Hex(args[0].stringVal[])))
+      result = initValue(md5Hex(strFlat(args[0]))))
 
   script.addProc(module, "hmacSha1Hex", @[paramDef("keyHex", ttyString),
       paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sha1HmacHex(hexDecode(args[0].stringVal[]),
-        toBytes(args[1].stringVal[]))))
+      result = initValue(sha1HmacHex(hexDecode(strFlat(args[0])),
+        toBytes(strFlat(args[1])))))
 
   script.addProc(module, "hmacSha256Hex", @[paramDef("keyHex", ttyString),
       paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sha256HmacHex(hexDecode(args[0].stringVal[]),
-        toBytes(args[1].stringVal[]))))
+      result = initValue(sha256HmacHex(hexDecode(strFlat(args[0])),
+        toBytes(strFlat(args[1])))))
 
   script.addProc(module, "hmacSha384Hex", @[paramDef("keyHex", ttyString),
       paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sha384HmacHex(hexDecode(args[0].stringVal[]),
-        toBytes(args[1].stringVal[]))))
+      result = initValue(sha384HmacHex(hexDecode(strFlat(args[0])),
+        toBytes(strFlat(args[1])))))
 
   script.addProc(module, "hmacSha512Hex", @[paramDef("keyHex", ttyString),
       paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sha512HmacHex(hexDecode(args[0].stringVal[]),
-        toBytes(args[1].stringVal[]))))
+      result = initValue(sha512HmacHex(hexDecode(strFlat(args[0])),
+        toBytes(strFlat(args[1])))))
 
   script.addProc(module, "hmacMd5Hex", @[paramDef("keyHex", ttyString),
       paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(md5HmacHex(hexDecode(args[0].stringVal[]),
-        toBytes(args[1].stringVal[]))))
+      result = initValue(md5HmacHex(hexDecode(strFlat(args[0])),
+        toBytes(strFlat(args[1])))))
 
   script.addProc(module, "verifyDigestHex", @[paramDef("aHex", ttyString),
       paramDef("bHex", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
       ## Constant-time digest comparison.
-      result = initValue(verifyDigest(hexDecode(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]))))
+      result = initValue(verifyDigest(hexDecode(strFlat(args[0])),
+        hexDecode(strFlat(args[1])))))
 
   # -------------------------------------------------------------------------
   # xxHash (non-cryptographic)
@@ -333,32 +333,32 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "xxh32", @[paramDef("data", ttyString),
       paramDef("seed", ttyInt, initValue(0'i64))], ttyInt,
     proc (args: StackView, argc: int): Value =
-      result = initValue(int64(xxh32(args[0].stringVal[],
+      result = initValue(int64(xxh32(strFlat(args[0]),
         uint32(args[1].intVal.int)))))
 
   script.addProc(module, "xxh32Hex", @[paramDef("data", ttyString),
       paramDef("seed", ttyInt, initValue(0'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(xxh32Hex(args[0].stringVal[],
+      result = initValue(xxh32Hex(strFlat(args[0]),
         uint32(args[1].intVal.int))))
 
   script.addProc(module, "xxh64Hex", @[paramDef("data", ttyString),
       paramDef("seed", ttyInt, initValue(0'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
       ## Hex rather than an integer: a 64-bit hash does not fit a dfkup int.
-      result = initValue(xxh64Hex(args[0].stringVal[],
+      result = initValue(xxh64Hex(strFlat(args[0]),
         uint64(args[1].intVal.int))))
 
   script.addProc(module, "xxh3Hex", @[paramDef("data", ttyString),
       paramDef("seed", ttyInt, initValue(0'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(xxh3_64bitsHex(args[0].stringVal[],
+      result = initValue(xxh3_64bitsHex(strFlat(args[0]),
         uint64(args[1].intVal.int))))
 
   script.addProc(module, "xxh128Hex", @[paramDef("data", ttyString),
       paramDef("seed", ttyInt, initValue(0'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(xxh128Hex(args[0].stringVal[],
+      result = initValue(xxh128Hex(strFlat(args[0]),
         uint64(args[1].intVal.int))))
 
   # -------------------------------------------------------------------------
@@ -369,46 +369,46 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("salt", ttyString), paramDef("info", ttyString),
       paramDef("len", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      let okm = hkdfSha512(args[0].stringVal[], args[1].stringVal[],
-        args[2].stringVal[], args[3].intVal.int)
+      let okm = hkdfSha512(strFlat(args[0]), strFlat(args[1]),
+        strFlat(args[2]), args[3].intVal.int)
       result = initValue(hexEncode(okm)))
 
   script.addProc(module, "hkdfSha256Hex", @[paramDef("ikm", ttyString),
       paramDef("salt", ttyString), paramDef("info", ttyString),
       paramDef("len", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      let okm = hkdfSha256(args[0].stringVal[], args[1].stringVal[],
-        args[2].stringVal[], args[3].intVal.int)
+      let okm = hkdfSha256(strFlat(args[0]), strFlat(args[1]),
+        strFlat(args[2]), args[3].intVal.int)
       result = initValue(hexEncode(okm)))
 
   script.addProc(module, "hkdfSha384Hex", @[paramDef("ikm", ttyString),
       paramDef("salt", ttyString), paramDef("info", ttyString),
       paramDef("len", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      let okm = hkdfSha384(args[0].stringVal[], args[1].stringVal[],
-        args[2].stringVal[], args[3].intVal.int)
+      let okm = hkdfSha384(strFlat(args[0]), strFlat(args[1]),
+        strFlat(args[2]), args[3].intVal.int)
       result = initValue(hexEncode(okm)))
 
   script.addProc(module, "hkdfExpandSha512Hex", @[paramDef("prk", ttyString),
       paramDef("info", ttyString),
       paramDef("len", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(hexEncode(hkdfExpandSha512(args[0].stringVal[],
-        args[1].stringVal[], args[2].intVal.int))))
+      result = initValue(hexEncode(hkdfExpandSha512(strFlat(args[0]),
+        strFlat(args[1]), args[2].intVal.int))))
 
   script.addProc(module, "hkdfExpandSha256Hex", @[paramDef("prk", ttyString),
       paramDef("info", ttyString),
       paramDef("len", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(hexEncode(hkdfExpandSha256(args[0].stringVal[],
-        args[1].stringVal[], args[2].intVal.int))))
+      result = initValue(hexEncode(hkdfExpandSha256(strFlat(args[0]),
+        strFlat(args[1]), args[2].intVal.int))))
 
   script.addProc(module, "hkdfExpandSha384Hex", @[paramDef("prk", ttyString),
       paramDef("info", ttyString),
       paramDef("len", ttyInt, initValue(32'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(hexEncode(hkdfExpandSha384(args[0].stringVal[],
-        args[1].stringVal[], args[2].intVal.int))))
+      result = initValue(hexEncode(hkdfExpandSha384(strFlat(args[0]),
+        strFlat(args[1]), args[2].intVal.int))))
 
   # -------------------------------------------------------------------------
   # Incremental hashing
@@ -426,14 +426,14 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "newBlake2bKeyed", @[paramDef("keyHex", ttyString),
       paramDef("size", ttyInt, initValue(32'i64))], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapState(initBlake2bKeyed(toString(hexDecode(args[0].stringVal[])),
+      result = wrapState(initBlake2bKeyed(toString(hexDecode(strFlat(args[0]))),
         args[1].intVal.int), "BLAKE2B"))
 
   script.addProc(module, "blake2bUpdate", @[paramDef("h", ttyPointer),
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Blake2b](args[0], "BLAKE2B")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "blake2bFinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -447,7 +447,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Sha512State](args[0], "SHA512")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "sha512FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -461,7 +461,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Sha256State](args[0], "SHA256")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "sha256FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -475,7 +475,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Sha384State](args[0], "SHA384")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "sha384FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -489,7 +489,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Md5State](args[0], "MD5")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "md5FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -498,14 +498,14 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "newHmacSha512", @[paramDef("keyHex", ttyString)],
       ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapState(initSha512Hmac(hexDecode(args[0].stringVal[])),
+      result = wrapState(initSha512Hmac(hexDecode(strFlat(args[0]))),
         "SHA512HMAC"))
 
   script.addProc(module, "hmacSha512Update", @[paramDef("h", ttyPointer),
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Sha512HmacState](args[0], "SHA512HMAC")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "hmacSha512FinishHex", @[paramDef("h", ttyPointer)],
       ttyString,
@@ -516,14 +516,14 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "newHmacSha256", @[paramDef("keyHex", ttyString)],
       ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapState(initSha256Hmac(hexDecode(args[0].stringVal[])),
+      result = wrapState(initSha256Hmac(hexDecode(strFlat(args[0]))),
         "SHA256HMAC"))
 
   script.addProc(module, "hmacSha256Update", @[paramDef("h", ttyPointer),
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Sha256HmacState](args[0], "SHA256HMAC")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "hmacSha256FinishHex", @[paramDef("h", ttyPointer)],
       ttyString,
@@ -534,14 +534,14 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "newHmacSha384", @[paramDef("keyHex", ttyString)],
       ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapState(initSha384Hmac(hexDecode(args[0].stringVal[])),
+      result = wrapState(initSha384Hmac(hexDecode(strFlat(args[0]))),
         "SHA384HMAC"))
 
   script.addProc(module, "hmacSha384Update", @[paramDef("h", ttyPointer),
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Sha384HmacState](args[0], "SHA384HMAC")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "hmacSha384FinishHex", @[paramDef("h", ttyPointer)],
       ttyString,
@@ -551,13 +551,13 @@ proc initAlgos*(script: Script, module: Module) =
 
   script.addProc(module, "newHmacMd5", @[paramDef("keyHex", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapState(initMd5Hmac(hexDecode(args[0].stringVal[])), "MD5HMAC"))
+      result = wrapState(initMd5Hmac(hexDecode(strFlat(args[0]))), "MD5HMAC"))
 
   script.addProc(module, "hmacMd5Update", @[paramDef("h", ttyPointer),
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Md5HmacState](args[0], "MD5HMAC")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "hmacMd5FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -572,7 +572,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Xxh32](args[0], "XXH32")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "xxh32FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -587,7 +587,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Xxh64](args[0], "XXH64")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "xxh64FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -602,7 +602,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Xxh3_64](args[0], "XXH3")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "xxh3FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -617,7 +617,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("chunk", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       var st = getState[Xxh3_128](args[0], "XXH128")
-      st.update(args[1].stringVal[]))
+      st.update(strFlat(args[1])))
 
   script.addProc(module, "xxh128FinishHex", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -636,26 +636,26 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "x25519KeyPairFromSecret", @[
       paramDef("secretHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      let (secretKey, publicKey) = x25519KeyPair(key32FromHex(args[0].stringVal[]))
+      let (secretKey, publicKey) = x25519KeyPair(key32FromHex(strFlat(args[0])))
       result = initValue(hexEncode(secretKey) & "." & hexEncode(publicKey)))
 
   script.addProc(module, "x25519SecretOf", @[paramDef("packed", ttyString)],
       ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(unpack(args[0].stringVal[], 2, "X25519 key pair")[0]))
+      result = initValue(unpack(strFlat(args[0]), 2, "X25519 key pair")[0]))
 
   script.addProc(module, "x25519PublicOf", @[paramDef("packed", ttyString)],
       ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(unpack(args[0].stringVal[], 2, "X25519 key pair")[1]))
+      result = initValue(unpack(strFlat(args[0]), 2, "X25519 key pair")[1]))
 
   script.addProc(module, "sharedSecretHex", @[paramDef("mySecretHex", ttyString),
       paramDef("theirPublicHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       ## Raw X25519 output. Run it through `sharedSecretHashedHex` before
       ## using it as a symmetric key.
-      let s = sharedSecret(key32FromHex(args[0].stringVal[]),
-        key32FromHex(args[1].stringVal[]))
+      let s = sharedSecret(key32FromHex(strFlat(args[0])),
+        key32FromHex(strFlat(args[1])))
       result = initValue(hexEncode(s.data)))
 
   script.addProc(module, "sharedSecretHashedHex", @[
@@ -665,25 +665,25 @@ proc initAlgos*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       ## X25519 shared secret through HKDF-SHA-256. This is the one to use
       ## for symmetric keys.
-      let s = sharedSecretHashed(key32FromHex(args[0].stringVal[]),
-        key32FromHex(args[1].stringVal[]), toBytes(args[2].stringVal[]))
+      let s = sharedSecretHashed(key32FromHex(strFlat(args[0])),
+        key32FromHex(strFlat(args[1])), toBytes(strFlat(args[2])))
       result = initValue(hexEncode(s.data)))
 
   script.addProc(module, "challengeMacHex", @[paramDef("secretHex", ttyString),
       paramDef("challengeHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(computeChallengeMac(
-        key32FromHex(args[0].stringVal[]),
-        mac16FromHex(args[1].stringVal[])))))
+        key32FromHex(strFlat(args[0])),
+        mac16FromHex(strFlat(args[1]))))))
 
   script.addProc(module, "verifyChallengeMac", @[
       paramDef("secretHex", ttyString),
       paramDef("challengeHex", ttyString),
       paramDef("receivedHex", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(verifyChallengeMac(key32FromHex(args[0].stringVal[]),
-        mac16FromHex(args[1].stringVal[]),
-        mac16FromHex(args[2].stringVal[]))))
+      result = initValue(verifyChallengeMac(key32FromHex(strFlat(args[0])),
+        mac16FromHex(strFlat(args[1])),
+        mac16FromHex(strFlat(args[2])))))
 
   # -------------------------------------------------------------------------
   # AEAD: XChaCha20-Poly1305
@@ -693,16 +693,16 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("keyHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       ## Packs as `hex(nonce) "." hex(mac) "." hex(cipher)`.
-      let sealed = seal(args[0].stringVal[], key32FromHex(args[1].stringVal[]))
+      let sealed = seal(strFlat(args[0]), key32FromHex(strFlat(args[1])))
       result = initValue(pack3(sealed.nonce, sealed.mac, sealed.cipherText)))
 
   script.addProc(module, "unseal", @[paramDef("packed", ttyString),
       paramDef("keyHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      let (n, m, c) = unpack3(args[0].stringVal[], "sealed message")
+      let (n, m, c) = unpack3(strFlat(args[0]), "sealed message")
       var msg = SealedMessage(nonce: nonce24FromHex(n), mac: mac16FromHex(m),
         cipherText: hexDecode(c))
-      result = initValue(toString(unseal(msg, key32FromHex(args[1].stringVal[])))))
+      result = initValue(toString(unseal(msg, key32FromHex(strFlat(args[1]))))))
 
   script.addProc(module, "aeadEncryptHex", @[paramDef("msg", ttyString),
       paramDef("keyHex", ttyString),
@@ -710,18 +710,18 @@ proc initAlgos*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       ## AEAD with a nonce you supply, so you control (and must not reuse)
       ## it. Returns {"cipherText": hex, "mac": hex}.
-      let (ct, mac) = encrypt(args[0].stringVal[],
-        key32FromHex(args[1].stringVal[]), nonce24FromHex(args[2].stringVal[]))
+      let (ct, mac) = encrypt(strFlat(args[0]),
+        key32FromHex(strFlat(args[1])), nonce24FromHex(strFlat(args[2])))
       result = initValue(hexEncode(ct) & "." & hexEncode(mac)))
 
   script.addProc(module, "aeadDecryptHex", @[paramDef("cipherTextHex", ttyString),
       paramDef("macHex", ttyString), paramDef("keyHex", ttyString),
       paramDef("nonceHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      let plain = decrypt(hexDecode(args[0].stringVal[]),
-        mac16FromHex(args[1].stringVal[]),
-        key32FromHex(args[2].stringVal[]),
-        nonce24FromHex(args[3].stringVal[]))
+      let plain = decrypt(hexDecode(strFlat(args[0])),
+        mac16FromHex(strFlat(args[1])),
+        key32FromHex(strFlat(args[2])),
+        nonce24FromHex(strFlat(args[3])))
       result = initValue(toString(plain)))
 
   script.addProc(module, "aeadOpenPackedHex", @[paramDef("packed", ttyString),
@@ -729,9 +729,9 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("nonceHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       ## Inverse of `aeadEncryptHex`, taking the same packed value back.
-      let parts = unpack(args[0].stringVal[], 2, "AEAD result")
+      let parts = unpack(strFlat(args[0]), 2, "AEAD result")
       let plain = decrypt(hexDecode(parts[0]), mac16FromHex(parts[1]),
-        key32FromHex(args[1].stringVal[]), nonce24FromHex(args[2].stringVal[]))
+        key32FromHex(strFlat(args[1])), nonce24FromHex(strFlat(args[2])))
       result = initValue(toString(plain)))
 
   script.addProc(module, "newAeadStream", @[
@@ -740,18 +740,18 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("nonceHex", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
       ## mode is "X" (24-byte nonce, XChaCha20), "DJB" (8) or "IETF" (12).
-      let key = key32FromHex(args[1].stringVal[])
-      let modeName = args[0].stringVal[].toUpperAscii()
+      let key = key32FromHex(strFlat(args[1]))
+      let modeName = strFlat(args[0]).toUpperAscii()
       var stream: AeadStream
       case modeName
       of "X":
-        stream = aeadStreamInitX(key, nonce24FromHex(args[2].stringVal[]))
+        stream = aeadStreamInitX(key, nonce24FromHex(strFlat(args[2])))
       of "DJB":
         stream = aeadStreamInitDjb(key, fixedBytes(
-          args[2].stringVal[], 8, "nonce"))
+          strFlat(args[2]), 8, "nonce"))
       of "IETF":
         stream = aeadStreamInitIetf(key, fixedBytes(
-          args[2].stringVal[], 12, "nonce"))
+          strFlat(args[2]), 12, "nonce"))
       else:
         raise newException(ValueError,
           "unknown AEAD mode '" & modeName & "' (use X, DJB or IETF)")
@@ -762,8 +762,8 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("ad", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
       var st = getState[AeadStream](args[0], "AEADSTREAM")
-      let (ct, mac) = aeadStreamWrite(st, toBytes(args[1].stringVal[]),
-        toBytes(args[2].stringVal[]))
+      let (ct, mac) = aeadStreamWrite(st, toBytes(strFlat(args[1])),
+        toBytes(strFlat(args[2])))
       result = initValue(hexEncode(ct) & "." & hexEncode(mac)))
 
   script.addProc(module, "aeadStreamRead", @[paramDef("h", ttyPointer),
@@ -771,8 +771,8 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("ad", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
       var st = getState[AeadStream](args[0], "AEADSTREAM")
-      let plain = aeadStreamRead(st, hexDecode(args[1].stringVal[]),
-        mac16FromHex(args[2].stringVal[]), toBytes(args[3].stringVal[]))
+      let plain = aeadStreamRead(st, hexDecode(strFlat(args[1])),
+        mac16FromHex(strFlat(args[2])), toBytes(strFlat(args[3])))
       result = initValue(toString(plain)))
 
   # -------------------------------------------------------------------------
@@ -786,66 +786,66 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("plainText", ttyString),
       paramDef("padded", ttyBool, initValue(true))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(hexEncode(aesEcbEncrypt(aesKeyFromHex(args[0].stringVal[]),
-        toBytes(args[1].stringVal[]), args[2].boolVal))))
+      result = initValue(hexEncode(aesEcbEncrypt(aesKeyFromHex(strFlat(args[0])),
+        toBytes(strFlat(args[1])), args[2].boolVal))))
 
   script.addProc(module, "aesEcbDecryptHex", @[paramDef("keyHex", ttyString),
       paramDef("cipherTextHex", ttyString),
       paramDef("padded", ttyBool, initValue(true))], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(toString(aesEcbDecrypt(
-        aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]), args[2].boolVal))))
+        aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])), args[2].boolVal))))
 
   script.addProc(module, "aesCbcEncryptHex", @[paramDef("keyHex", ttyString),
       paramDef("ivHex", ttyString), paramDef("plainText", ttyString),
       paramDef("padded", ttyBool, initValue(true))], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(aesCbcEncrypt(
-        aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]),
-        toBytes(args[2].stringVal[]), args[3].boolVal))))
+        aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])),
+        toBytes(strFlat(args[2])), args[3].boolVal))))
 
   script.addProc(module, "aesCbcDecryptHex", @[paramDef("keyHex", ttyString),
       paramDef("ivHex", ttyString), paramDef("cipherTextHex", ttyString),
       paramDef("padded", ttyBool, initValue(true))], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(toString(aesCbcDecrypt(
-        aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]),
-        hexDecode(args[2].stringVal[]), args[3].boolVal))))
+        aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])),
+        hexDecode(strFlat(args[2])), args[3].boolVal))))
 
   script.addProc(module, "aesCtrCryptHex", @[paramDef("keyHex", ttyString),
       paramDef("counterHex", ttyString), paramDef("text", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(aesCtrCrypt(
-        aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]),
-        toBytes(args[2].stringVal[])))))
+        aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])),
+        toBytes(strFlat(args[2]))))))
 
   script.addProc(module, "aesOfbCryptHex", @[paramDef("keyHex", ttyString),
       paramDef("ivHex", ttyString), paramDef("text", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(aesOfbCrypt(
-        aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]),
-        toBytes(args[2].stringVal[])))))
+        aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])),
+        toBytes(strFlat(args[2]))))))
 
   script.addProc(module, "aesCfbEncryptHex", @[paramDef("keyHex", ttyString),
       paramDef("ivHex", ttyString), paramDef("plainText", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(aesCfbEncrypt(
-        aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]),
-        toBytes(args[2].stringVal[])))))
+        aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])),
+        toBytes(strFlat(args[2]))))))
 
   script.addProc(module, "aesCfbDecryptHex", @[paramDef("keyHex", ttyString),
       paramDef("ivHex", ttystring), paramDef("cipherTextHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(toString(aesCfbDecrypt(
-        aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]),
-        hexDecode(args[2].stringVal[])))))
+        aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])),
+        hexDecode(strFlat(args[2]))))))
 
   # -------------------------------------------------------------------------
   # AES-GCM
@@ -856,27 +856,27 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("ad", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
       ## Packs as `hex(nonce) "." hex(tag) "." hex(cipher)`.
-      let sealed = gcmSeal(args[0].stringVal[],
-        aesKeyFromHex(args[1].stringVal[]), toBytes(args[2].stringVal[]))
+      let sealed = gcmSeal(strFlat(args[0]),
+        aesKeyFromHex(strFlat(args[1])), toBytes(strFlat(args[2])))
       result = initValue(pack3(sealed.nonce, sealed.tag, sealed.cipherText)))
 
   script.addProc(module, "gcmOpenHex", @[paramDef("packed", ttyString),
       paramDef("keyHex", ttyString),
       paramDef("ad", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      let (n, t, c) = unpack3(args[0].stringVal[], "sealed message")
+      let (n, t, c) = unpack3(strFlat(args[0]), "sealed message")
       var msg = GcmSealed(nonce: fixedBytes(n, 12, "nonce"),
         tag: mac16FromHex(t), cipherText: hexDecode(c))
-      result = initValue(gcmOpenStr(msg, aesKeyFromHex(args[1].stringVal[]),
-        toBytes(args[2].stringVal[]))))
+      result = initValue(gcmOpenStr(msg, aesKeyFromHex(strFlat(args[1])),
+        toBytes(strFlat(args[2])))))
 
   script.addProc(module, "aesGcmEncryptHex", @[paramDef("keyHex", ttyString),
       paramDef("nonceHex", ttyString), paramDef("plainText", ttyString),
       paramDef("ad", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      let (ct, tag) = aesGcmEncrypt(aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]), toBytes(args[2].stringVal[]),
-        toBytes(args[3].stringVal[]))
+      let (ct, tag) = aesGcmEncrypt(aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])), toBytes(strFlat(args[2])),
+        toBytes(strFlat(args[3])))
       result = initValue(hexEncode(ct) & "." & hexEncode(tag)))
 
   script.addProc(module, "aesGcmDecryptHex", @[paramDef("keyHex", ttyString),
@@ -884,9 +884,9 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("tagHex", ttyString),
       paramDef("ad", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(aesGcmDecryptStr(aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]), hexDecode(args[2].stringVal[]),
-        hexDecode(args[3].stringVal[]), toBytes(args[4].stringVal[]))))
+      result = initValue(aesGcmDecryptStr(aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])), hexDecode(strFlat(args[2])),
+        hexDecode(strFlat(args[3])), toBytes(strFlat(args[4])))))
 
   script.addProc(module, "aesGcmOpenPackedHex", @[paramDef("packed", ttyString),
       paramDef("keyHex", ttyString), paramDef("nonceHex", ttyString),
@@ -894,25 +894,25 @@ proc initAlgos*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       ## Inverse of `aesGcmEncryptHex`. The nonce stays yours to supply, so it
       ## is a separate argument rather than part of the packed value.
-      let parts = unpack(args[0].stringVal[], 2, "AES-GCM result")
-      result = initValue(aesGcmDecryptStr(aesKeyFromHex(args[1].stringVal[]),
-        hexDecode(args[2].stringVal[]), hexDecode(parts[0]), hexDecode(parts[1]),
-        toBytes(args[3].stringVal[]))))
+      let parts = unpack(strFlat(args[0]), 2, "AES-GCM result")
+      result = initValue(aesGcmDecryptStr(aesKeyFromHex(strFlat(args[1])),
+        hexDecode(strFlat(args[2])), hexDecode(parts[0]), hexDecode(parts[1]),
+        toBytes(strFlat(args[3])))))
 
   script.addProc(module, "newGcmStream", @[paramDef("keyHex", ttyString),
       paramDef("nonceHex", ttyString),
       paramDef("ad", ttyString, initValue("")),
       paramDef("encrypting", ttyBool, initValue(true))], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapState(gcmStreamInit(aesKeyFromHex(args[0].stringVal[]),
-        hexDecode(args[1].stringVal[]), toBytes(args[2].stringVal[]),
+      result = wrapState(gcmStreamInit(aesKeyFromHex(strFlat(args[0])),
+        hexDecode(strFlat(args[1])), toBytes(strFlat(args[2])),
         args[3].boolVal), "GCMSTREAM"))
 
   script.addProc(module, "gcmStreamUpdate", @[paramDef("h", ttyPointer),
       paramDef("chunk", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       var st = getState[AesGcmStream](args[0], "GCMSTREAM")
-      result = initValue(hexEncode(gcmStreamUpdate(st, toBytes(args[1].stringVal[])))))
+      result = initValue(hexEncode(gcmStreamUpdate(st, toBytes(strFlat(args[1]))))))
 
   script.addProc(module, "gcmStreamFinal", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -923,7 +923,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("tagHex", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
       var st = getState[AesGcmStream](args[0], "GCMSTREAM")
-      result = initValue(gcmStreamVerify(st, hexDecode(args[1].stringVal[]))))
+      result = initValue(gcmStreamVerify(st, hexDecode(strFlat(args[1])))))
 
   # -------------------------------------------------------------------------
   # Ed25519 signatures
@@ -935,7 +935,7 @@ proc initAlgos*(script: Script, module: Module) =
       ## With a seedHex the key pair is deterministic; without one it is
       ## random. Packed as `publicHex.secretHex`.
       var kp: SigningKeyPair
-      let seed = args[0].stringVal[]
+      let seed = strFlat(args[0])
       if seed.len == 0:
         kp = generateSigningKeyPair()
       else:
@@ -946,24 +946,24 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "signPublicOf", @[paramDef("packed", ttyString)],
       ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(unpack(args[0].stringVal[], 2, "signing key pair")[0]))
+      result = initValue(unpack(strFlat(args[0]), 2, "signing key pair")[0]))
 
   script.addProc(module, "signSecretOf", @[paramDef("packed", ttyString)],
       ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(unpack(args[0].stringVal[], 2, "signing key pair")[1]))
+      result = initValue(unpack(strFlat(args[0]), 2, "signing key pair")[1]))
 
   script.addProc(module, "signHex", @[paramDef("secretHex", ttyString),
       paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(signatureToHex(sign(
-        secretKeyFromHex(args[0].stringVal[]), args[1].stringVal[]))))
+        secretKeyFromHex(strFlat(args[0])), strFlat(args[1])))))
 
   script.addProc(module, "verifySignature", @[paramDef("publicHex", ttyString),
       paramDef("msg", ttyString), paramDef("sigHex", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(verify(publicKeyFromHex(args[0].stringVal[]),
-        args[1].stringVal[], signatureFromHex(args[2].stringVal[]))))
+      result = initValue(verify(publicKeyFromHex(strFlat(args[0])),
+        strFlat(args[1]), signatureFromHex(strFlat(args[2])))))
 
   # -------------------------------------------------------------------------
   # Password hashing (Argon2id)
@@ -972,12 +972,12 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "hashPassword", @[paramDef("pw", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       ## Returns `hex(salt) ":" hex(hash)`.
-      result = initValue(hashPassword(args[0].stringVal[])))
+      result = initValue(hashPassword(strFlat(args[0]))))
 
   script.addProc(module, "verifyPassword", @[paramDef("pw", ttyString),
       paramDef("stored", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(verifyPassword(args[0].stringVal[], args[1].stringVal[])))
+      result = initValue(verifyPassword(strFlat(args[0]), strFlat(args[1]))))
 
   script.addProc(module, "deriveKeyFromPasswordHex", @[
       paramDef("pw", ttyString),
@@ -986,11 +986,11 @@ proc initAlgos*(script: Script, module: Module) =
       ## Argon2id to a 32-byte key. A blank saltHex generates a fresh one,
       ## which you then need to store alongside whatever you protect.
       var salt = generateSalt()
-      let s = args[1].stringVal[]
+      let s = strFlat(args[1])
       if s.len != 0:
         salt = fixedBytes(s, 16, "salt")
       result = initValue(hexEncode(
-        deriveKeyFromPassword(args[0].stringVal[], salt).data)))
+        deriveKeyFromPassword(strFlat(args[0]), salt).data)))
 
   script.addProc(module, "keyPairFromPasswordHex", @[
       paramDef("pw", ttyString),
@@ -999,10 +999,10 @@ proc initAlgos*(script: Script, module: Module) =
       ## Argon2id to an X25519 key pair. Returns {"secret": hex,
       ## "public": hex, "salt": hex}.
       var salt = generateSalt()
-      let s = args[1].stringVal[]
+      let s = strFlat(args[1])
       if s.len != 0:
         salt = fixedBytes(s, 16, "salt")
-      let (secretKey, publicKey) = keyPairFromPassword(args[0].stringVal[], salt)
+      let (secretKey, publicKey) = keyPairFromPassword(strFlat(args[0]), salt)
       result = initValue(hexEncode(secretKey.data) & "." & hexEncode(publicKey) &
         "." & hexEncode(salt)))
 
@@ -1010,7 +1010,7 @@ proc initAlgos*(script: Script, module: Module) =
       ttyString,
     proc (args: StackView, argc: int): Value =
       ## The salt Argon2 used, so you can re-derive the same key later.
-      result = initValue(unpack(args[0].stringVal[], 3, "password key pair")[2]))
+      result = initValue(unpack(strFlat(args[0]), 3, "password key pair")[2]))
 
   # -------------------------------------------------------------------------
   # RSA
@@ -1054,7 +1054,7 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "rsaPrivateKeyFromHex", @[paramDef("packed", ttyString)],
       ttyPointer,
     proc (args: StackView, argc: int): Value =
-      let f = unpack(args[0].stringVal[], 8, "RSA private key")
+      let f = unpack(strFlat(args[0]), 8, "RSA private key")
       var k: rsaHigh.RsaPrivateKey
       k.k = f[0].len div 2
       let half = (k.k + 1) div 2
@@ -1071,7 +1071,7 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "rsaPublicKeyFromHex", @[paramDef("packed", ttyString)],
       ttyPointer,
     proc (args: StackView, argc: int): Value =
-      let f = unpack(args[0].stringVal[], 2, "RSA public key")
+      let f = unpack(strFlat(args[0]), 2, "RSA public key")
       var k: rsaHigh.RsaPublicKey
       k.k = f[0].len div 2
       k.n = bigFromHex(f[0], k.k, "n")
@@ -1089,7 +1089,7 @@ proc initAlgos*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(rsaPkcs1v15Sign(
         getState[rsaHigh.RsaPrivateKey](args[0], "RSAPRIV"),
-        parseRsaHash(args[1].stringVal[]), args[2].stringVal[]))))
+        parseRsaHash(strFlat(args[1])), strFlat(args[2])))))
 
   script.addProc(module, "rsaPkcs1v15Verify", @[paramDef("pub", ttyPointer),
       paramDef("hash", ttyString), paramDef("msg", ttyString),
@@ -1097,15 +1097,15 @@ proc initAlgos*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       result = initValue(rsaPkcs1v15Verify(
         getState[rsaHigh.RsaPublicKey](args[0], "RSAPUB"),
-        parseRsaHash(args[1].stringVal[]), args[2].stringVal[],
-        hexDecode(args[3].stringVal[]))))
+        parseRsaHash(strFlat(args[1])), strFlat(args[2]),
+        hexDecode(strFlat(args[3])))))
 
   script.addProc(module, "rsaPssSignHex", @[paramDef("priv", ttyPointer),
       paramDef("hash", ttyString), paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(rsaPssSign(
         getState[rsaHigh.RsaPrivateKey](args[0], "RSAPRIV"),
-        parseRsaHash(args[1].stringVal[]), args[2].stringVal[]))))
+        parseRsaHash(strFlat(args[1])), strFlat(args[2])))))
 
   script.addProc(module, "rsaPssVerify", @[paramDef("pub", ttyPointer),
       paramDef("hash", ttyString), paramDef("msg", ttyString),
@@ -1113,36 +1113,36 @@ proc initAlgos*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       result = initValue(rsaPssVerify(
         getState[rsaHigh.RsaPublicKey](args[0], "RSAPUB"),
-        parseRsaHash(args[1].stringVal[]), args[2].stringVal[],
-        hexDecode(args[3].stringVal[]))))
+        parseRsaHash(strFlat(args[1])), strFlat(args[2]),
+        hexDecode(strFlat(args[3])))))
 
   script.addProc(module, "rsaOaepEncryptHex", @[paramDef("pub", ttyPointer),
       paramDef("hash", ttyString), paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(rsaOaepEncrypt(
         getState[rsaHigh.RsaPublicKey](args[0], "RSAPUB"),
-        parseRsaHash(args[1].stringVal[]), args[2].stringVal[]))))
+        parseRsaHash(strFlat(args[1])), strFlat(args[2])))))
 
   script.addProc(module, "rsaOaepDecryptHex", @[paramDef("priv", ttyPointer),
       paramDef("hash", ttyString), paramDef("cipherTextHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(rsaOaepDecrypt(
         getState[rsaHigh.RsaPrivateKey](args[0], "RSAPRIV"),
-        parseRsaHash(args[1].stringVal[]),
-        hexDecode(args[2].stringVal[])))))
+        parseRsaHash(strFlat(args[1])),
+        hexDecode(strFlat(args[2]))))))
 
   script.addProc(module, "rsaPkcs1v15EncryptHex", @[paramDef("pub", ttyPointer),
       paramDef("msg", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(rsaPkcs1v15Encrypt(
-        getState[rsaHigh.RsaPublicKey](args[0], "RSAPUB"), args[1].stringVal[]))))
+        getState[rsaHigh.RsaPublicKey](args[0], "RSAPUB"), strFlat(args[1])))))
 
   script.addProc(module, "rsaPkcs1v15DecryptHex", @[paramDef("priv", ttyPointer),
       paramDef("cipherTextHex", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(rsaPkcs1v15Decrypt(
         getState[rsaHigh.RsaPrivateKey](args[0], "RSAPRIV"),
-        hexDecode(args[1].stringVal[])))))
+        hexDecode(strFlat(args[1]))))))
 
   # -------------------------------------------------------------------------
   # ECDSA / ECDH
@@ -1155,7 +1155,7 @@ proc initAlgos*(script: Script, module: Module) =
       paramDef("curve", ttyString, initValue("P256"))], ttyPointer,
     proc (args: StackView, argc: int): Value =
       ## Handle to the private key; `ecPublicKeyOf` derives the public half.
-      let (priv, _) = generateEcKeyPair(parseCurve(args[0].stringVal[]))
+      let (priv, _) = generateEcKeyPair(parseCurve(strFlat(args[0])))
       result = wrapState(priv, "ECPRIV"))
 
   script.addProc(module, "ecPublicKeyOf", @[paramDef("priv", ttyPointer)],
@@ -1187,7 +1187,7 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "ecPrivateKeyFromHex", @[paramDef("packed", ttyString)],
       ttyPointer,
     proc (args: StackView, argc: int): Value =
-      let f = unpack(args[0].stringVal[], 2, "EC private key")
+      let f = unpack(strFlat(args[0]), 2, "EC private key")
       let curve = parseCurve(f[0])
       var k: ecHigh.EcPrivateKey
       k.curve = curve
@@ -1197,7 +1197,7 @@ proc initAlgos*(script: Script, module: Module) =
   script.addProc(module, "ecPublicKeyFromHex", @[paramDef("packed", ttyString)],
       ttyPointer,
     proc (args: StackView, argc: int): Value =
-      let f = unpack(args[0].stringVal[], 3, "EC public key")
+      let f = unpack(strFlat(args[0]), 3, "EC public key")
       let curve = parseCurve(f[0])
       var k: ecHigh.EcPublicKey
       k.curve = curve
@@ -1216,14 +1216,14 @@ proc initAlgos*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       result = initValue(hexEncode(ecdsaSign(
         getState[ecHigh.EcPrivateKey](args[0], "ECPRIV"),
-        args[1].stringVal[]))))
+        strFlat(args[1])))))
 
   script.addProc(module, "ecdsaVerify", @[paramDef("pub", ttyPointer),
       paramDef("msg", ttyString), paramDef("sigHex", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
       result = initValue(ecdsaVerify(
         getState[ecHigh.EcPublicKey](args[0], "ECPUB"),
-        args[1].stringVal[], hexDecode(args[2].stringVal[]))))
+        strFlat(args[1]), hexDecode(strFlat(args[2])))))
 
   script.addProc(module, "ecdhSharedSecretHex", @[paramDef("priv", ttyPointer),
       paramDef("peerPub", ttyPointer)], ttyString,
@@ -1240,4 +1240,4 @@ proc initAlgos*(script: Script, module: Module) =
       result = initValue(hexEncode(ecdhHashedSecret(
         getState[ecHigh.EcPrivateKey](args[0], "ECPRIV"),
         getState[ecHigh.EcPublicKey](args[1], "ECPUB"),
-        toBytes(args[2].stringVal[])))))
+        toBytes(strFlat(args[2]))))))

@@ -15,27 +15,27 @@ proc initDotenv*(script: Script, module: Module) =
   script.addProc(module, "parseEnv", @[paramDef("s", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
       var obj = newJObject()
-      for e in opdotenv.parseEnv(args[0].stringVal[]):
+      for e in opdotenv.parseEnv(strFlat(args[0])):
         obj[e.key] = %(e.value)
       result = initValue(obj))
 
   script.addProc(module, "envGet", @[paramDef("key", ttyString),
       paramDef("default", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(opdotenv.get(args[0].stringVal[], args[1].stringVal[])))
+      result = initValue(opdotenv.get(strFlat(args[0]), strFlat(args[1]))))
 
   script.addProc(module, "envSet",
     params = @[paramDef("key", ttyString), paramDef("value", ttyString)],
     returnTy = ttyVoid, impl =
     proc (args: StackView, argc: int): Value =
-      opdotenv.set(args[0].stringVal[], args[1].stringVal[]))
+      opdotenv.set(strFlat(args[0]), strFlat(args[1])))
 
   script.addProc(module, "envHas", @[paramDef("key", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(opdotenv.has(args[0].stringVal[])))
+      result = initValue(opdotenv.has(strFlat(args[0]))))
 
   script.addProc(module, "envDel",
     params = @[paramDef("key", ttyString)],
     returnTy = ttyVoid, impl =
     proc (args: StackView, argc: int): Value =
-      opdotenv.del(args[0].stringVal[]))
+      opdotenv.del(strFlat(args[0])))

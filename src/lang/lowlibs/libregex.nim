@@ -18,18 +18,18 @@ proc initRegex*(script: Script, module: Module) =
 
   script.addProc(module, "match", @[paramDef("input", ttyString), paramDef("pattern", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let input = args[0].stringVal[]
-      result = initValue(matchToJson(match(args[1].stringVal[], input), input)))
+      let input = strFlat(args[0])
+      result = initValue(matchToJson(match(strFlat(args[1]), input), input)))
 
   script.addProc(module, "find", @[paramDef("input", ttyString), paramDef("pattern", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let input = args[0].stringVal[]
-      result = initValue(matchToJson(find(args[1].stringVal[], input), input)))
+      let input = strFlat(args[0])
+      result = initValue(matchToJson(find(strFlat(args[1]), input), input)))
 
   script.addProc(module, "findAll", @[paramDef("input", ttyString), paramDef("pattern", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let input = args[0].stringVal[]
-      let matches = findAll(args[1].stringVal[], input)
+      let input = strFlat(args[0])
+      let matches = findAll(strFlat(args[1]), input)
       var arr = newJArray()
       for m in matches:
         arr.add(matchToJson(m, input))

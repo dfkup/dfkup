@@ -18,33 +18,33 @@ proc initDiff*(script: Script, module: Module) =
   script.addProc(module, "diffUnified",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
-      let d = diff(args[0].stringVal[], args[1].stringVal[])
+      let d = diff(strFlat(args[0]), strFlat(args[1]))
       result = initValue(renderUnified(d))
   )
 
   script.addProc(module, "diffFile",
     @[paramDef("pathA", ttyString), paramDef("pathB", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
-      let d = diffFile(args[0].stringVal[], args[1].stringVal[])
+      let d = diffFile(strFlat(args[0]), strFlat(args[1]))
       result = initValue(renderUnified(d))
   )
 
   script.addProc(module, "sameText",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyBool,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(sameText(args[0].stringVal[], args[1].stringVal[]))
+      result = initValue(sameText(strFlat(args[0]), strFlat(args[1])))
   )
 
   script.addProc(module, "diffStats",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
-      let st = diffStats(args[0].stringVal[], args[1].stringVal[])
+      let st = diffStats(strFlat(args[0]), strFlat(args[1]))
       result = initValue("added=" & $st.added & " removed=" & $st.removed & " changed=" & $st.changed)
   )
 
   script.addProc(module, "diffSummary",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
-      let d = diff(args[0].stringVal[], args[1].stringVal[])
+      let d = diff(strFlat(args[0]), strFlat(args[1]))
       result = initValue(renderSummary(d))
   )

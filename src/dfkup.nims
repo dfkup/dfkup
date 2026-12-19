@@ -1,4 +1,4 @@
---define:vancodeJitNim
+--define:features.vancode.jit
 --threads:on
 --hints:off
 --verbosity:0

@@ -72,7 +72,7 @@ proc initDate*(script: Script, module: Module) =
     ttyString,
     impl = proc (args: StackView, argc: int): Value =
       let t = args[0].intVal
-      let fmt = args[1].stringVal[]
+      let fmt = strFlat(args[1])
       result = initValue(toTime(t).format(fmt, local()))
   )
 
@@ -82,7 +82,7 @@ proc initDate*(script: Script, module: Module) =
     ttyString,
     impl = proc (args: StackView, argc: int): Value =
       let t = args[0].intVal
-      let fmt = args[1].stringVal[]
+      let fmt = strFlat(args[1])
       result = initValue(toTime(t).format(fmt, utc()))
   )
 
@@ -94,8 +94,8 @@ proc initDate*(script: Script, module: Module) =
   script.addProc(module, "parse",
     @[paramDef("s", ttyString), paramDef("fmt", ttyString)], ttyInt,
     impl = proc (args: StackView, argc: int): Value =
-      let s = args[0].stringVal[]
-      let fmt = args[1].stringVal[]
+      let s = strFlat(args[0])
+      let fmt = strFlat(args[1])
       let dt = parse(s, fmt, local())
       result = initValue(dt.toTime().toUnix())
   )
@@ -103,8 +103,8 @@ proc initDate*(script: Script, module: Module) =
   script.addProc(module, "parseUtc",
     @[paramDef("s", ttyString), paramDef("fmt", ttyString)], ttyInt,
     impl = proc (args: StackView, argc: int): Value =
-      let s = args[0].stringVal[]
-      let fmt = args[1].stringVal[]
+      let s = strFlat(args[0])
+      let fmt = strFlat(args[1])
       let dt = parse(s, fmt, utc())
       result = initValue(dt.toTime().toUnix())
   )

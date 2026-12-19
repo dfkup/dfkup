@@ -18,7 +18,7 @@ proc initPath*(script: Script, module: Module) =
 
   script.addProc(module, "parsePath", @[paramDef("s", ttyString)], ttyPointer,
     impl = proc (args: StackView, argc: int): Value =
-      let pp = parsePath(args[0].stringVal[])
+      let pp = parsePath(strFlat(args[0]))
       let r = new Path
       r[] = pp
       result = initValue(tyPointer, r)

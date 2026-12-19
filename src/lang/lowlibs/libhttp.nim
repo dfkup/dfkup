@@ -84,7 +84,7 @@ proc initHttp*(script: Script, module: Module) =
                 cb.procVal.procId.int32, addr flatArgs[0], 2, addr argTypes[0])
               let rv = cast[Value](raw)
               if rv != nil and rv.typeId == tyString:
-                body = rv.stringVal[]
+                body = strFlat(rv)
             req.send(Http200, body,
               newHttpHeaders([("Content-Type", "text/plain")]))))
 

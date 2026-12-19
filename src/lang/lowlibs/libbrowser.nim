@@ -21,7 +21,7 @@ proc objFieldInt(obj: Object, key: string, default: int): int =
 proc objFieldStr(obj: Object, key: string, default: string): string =
   let v = obj.objField(key)
   if v == nil or v.typeId != tyString: default
-  else: v.stringVal[]
+  else: strFlat(v)
 
 # Every browser this process launched, so a script that never reaches its own
 # `close(browser)` still tears Chrome down.
@@ -148,7 +148,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return
-      waitFor p.goto(args[1].stringVal[]))
+      waitFor p.goto(strFlat(args[1])))
 
   script.addProc(module, "getTitle",
     params = @[paramDef("page", ttyPointer)],
@@ -188,7 +188,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return initValue("")
-      result = initValue(waitFor p.evaluate(args[1].stringVal[])))
+      result = initValue(waitFor p.evaluate(strFlat(args[1]))))
 
   script.addProc(module, "setViewport",
     params = @[paramDef("page", ttyPointer), paramDef("width", ttyInt), paramDef("height", ttyInt)],
@@ -204,7 +204,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return initValue("")
-      result = initValue(waitFor p.addInitScript(args[1].stringVal[])))
+      result = initValue(waitFor p.addInitScript(strFlat(args[1]))))
 
   #
   # DOM querying
@@ -216,7 +216,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return
-      let el = waitFor p.querySelector(args[1].stringVal[])
+      let el = waitFor p.querySelector(strFlat(args[1]))
       if el != nil:
         GC_ref(el)
         result = Value(typeId: tyPointer)
@@ -234,7 +234,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return
-      let el = waitFor p.waitForSelector(args[1].stringVal[])
+      let el = waitFor p.waitForSelector(strFlat(args[1]))
       if el != nil:
         GC_ref(el)
         result = Value(typeId: tyPointer)
@@ -290,7 +290,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return
-      waitFor p.deleteCookie(args[1].stringVal[]))
+      waitFor p.deleteCookie(strFlat(args[1])))
 
   script.addProc(module, "clearCookies",
     params = @[paramDef("page", ttyPointer)],
@@ -309,7 +309,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return initValue("")
-      result = initValue(waitFor p.localStorage(args[1].stringVal[])))
+      result = initValue(waitFor p.localStorage(strFlat(args[1]))))
 
   script.addProc(module, "setLocalStorage",
     params = @[paramDef("page", ttyPointer), paramDef("key", ttyString), paramDef("value", ttyString)],
@@ -317,7 +317,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return
-      waitFor p.setLocalStorage(args[1].stringVal[], args[2].stringVal[]))
+      waitFor p.setLocalStorage(strFlat(args[1]), strFlat(args[2])))
 
   #
   # ElementHandle actions
@@ -352,7 +352,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let el = foreignHandle[ElementHandle](args, 0)
       if el == nil: return
-      waitFor el.typeText(args[1].stringVal[]))
+      waitFor el.typeText(strFlat(args[1])))
 
   script.addProc(module, "press",
     params = @[paramDef("el", ttyPointer), paramDef("key", ttyString)],
@@ -360,7 +360,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let el = foreignHandle[ElementHandle](args, 0)
       if el == nil: return
-      waitFor el.press(args[1].stringVal[]))
+      waitFor el.press(strFlat(args[1])))
 
   script.addProc(module, "getInnerText",
     params = @[paramDef("el", ttyPointer)],
@@ -384,7 +384,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let el = foreignHandle[ElementHandle](args, 0)
       if el == nil: return initValue("")
-      result = initValue(waitFor el.getAttribute(args[1].stringVal[])))
+      result = initValue(waitFor el.getAttribute(strFlat(args[1]))))
 
   script.addProc(module, "isVisible",
     params = @[paramDef("el", ttyPointer)],
@@ -400,7 +400,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let el = foreignHandle[ElementHandle](args, 0)
       if el == nil: return
-      waitFor el.selectByValue(args[1].stringVal[]))
+      waitFor el.selectByValue(strFlat(args[1])))
 
   script.addProc(module, "selectByLabel",
     params = @[paramDef("el", ttyPointer), paramDef("label", ttyString)],
@@ -408,7 +408,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let el = foreignHandle[ElementHandle](args, 0)
       if el == nil: return
-      waitFor el.selectByLabel(args[1].stringVal[]))
+      waitFor el.selectByLabel(strFlat(args[1])))
 
   script.addProc(module, "selectByIndex",
     params = @[paramDef("el", ttyPointer), paramDef("index", ttyInt)],
@@ -428,7 +428,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let p = foreignHandle[Page](args, 0)
       if p == nil: return
-      let loc = p.locator(args[1].stringVal[])
+      let loc = p.locator(strFlat(args[1]))
       GC_ref(loc)
       result = Value(typeId: tyPointer)
       result.objectVal = Object(isForeign: true,
@@ -444,7 +444,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let loc = foreignHandle[Locator](args, 0)
       if loc == nil: return
-      let nloc = loc.filter(args[1].stringVal[])
+      let nloc = loc.filter(strFlat(args[1]))
       GC_ref(nloc)
       result = Value(typeId: tyPointer)
       result.objectVal = Object(isForeign: true,
@@ -526,7 +526,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let loc = foreignHandle[Locator](args, 0)
       if loc == nil: return
-      waitFor loc.typeText(args[1].stringVal[]))
+      waitFor loc.typeText(strFlat(args[1])))
 
   script.addProc(module, "locatorPress",
     params = @[paramDef("loc", ttyPointer), paramDef("key", ttyString)],
@@ -534,7 +534,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let loc = foreignHandle[Locator](args, 0)
       if loc == nil: return
-      waitFor loc.press(args[1].stringVal[]))
+      waitFor loc.press(strFlat(args[1])))
 
   script.addProc(module, "locatorFill",
     params = @[paramDef("loc", ttyPointer), paramDef("text", ttyString)],
@@ -542,7 +542,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let loc = foreignHandle[Locator](args, 0)
       if loc == nil: return
-      waitFor loc.fill(args[1].stringVal[]))
+      waitFor loc.fill(strFlat(args[1])))
 
   script.addProc(module, "getLocatorInnerText",
     params = @[paramDef("loc", ttyPointer)],
@@ -566,7 +566,7 @@ proc initBrowser*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let loc = foreignHandle[Locator](args, 0)
       if loc == nil: return initValue("")
-      result = initValue(waitFor loc.getAttribute(args[1].stringVal[])))
+      result = initValue(waitFor loc.getAttribute(strFlat(args[1]))))
 
   script.addProc(module, "getLocatorCount",
     params = @[paramDef("loc", ttyPointer)],

@@ -43,12 +43,12 @@ proc initIcal*(script: Script, module: Module) =
 
   script.addProc(module, "parseIcal", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseIcal(args[0].stringVal[]))
+      result = initValue(tyPointer, parseIcal(strFlat(args[0])))
       result.objectVal.foreign.tag = "ICalCalendar")
 
   script.addProc(module, "parseIcalFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseIcal(readFile(args[0].stringVal[])))
+      result = initValue(tyPointer, parseIcal(readFile(strFlat(args[0]))))
       result.objectVal.foreign.tag = "ICalCalendar")
 
   script.addProc(module, "calendarInfo", @[paramDef("cal", ttyPointer)], ttyJson,

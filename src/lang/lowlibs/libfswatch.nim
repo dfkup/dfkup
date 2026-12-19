@@ -39,7 +39,7 @@ proc initFswatch*(script: Script, module: Module) =
       ensureLoop()
       let id = nextWatchId
       inc nextWatchId
-      let path = args[0].stringVal[]
+      let path = strFlat(args[0])
       let cb: FileWatcherCb = proc (w: FileWatcher, events: set[FileSystemEvent]) {.closure.} =
         var names: seq[string] = @[]
         for e in events:

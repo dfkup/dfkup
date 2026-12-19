@@ -20,13 +20,13 @@ proc initColors*(script: Script, module: Module) =
 
   script.addProc(module, "parseColor", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, ColorBox(c: parseColor(args[0].stringVal[])))
+      result = initValue(tyPointer, ColorBox(c: parseColor(strFlat(args[0]))))
       result.objectVal.foreign.tag = "Color")
 
   script.addProc(module, "isValidColor", @[paramDef("s", ttyString)], ttyBool,
     proc (args: StackView, argc: int): Value =
       try:
-        discard parseColor(args[0].stringVal[])
+        discard parseColor(strFlat(args[0]))
         result = initValue(true)
       except ParserColorError:
         result = initValue(false))

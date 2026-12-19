@@ -280,7 +280,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("scale", ttyInt, initValue(8'i64)),
       paramDef("border", ttyInt, initValue(4'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      let m = encodeQr(args[0].stringVal[])
+      let m = encodeQr(strFlat(args[0]))
       result = initValue(m.toSvg(
         scale = args[1].intVal.int, border = args[2].intVal.int)))
 
@@ -288,7 +288,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      let m = encodeQr(args[0].stringVal[], optOptions(o))
+      let m = encodeQr(strFlat(args[0]), optOptions(o))
       result = initValue(m.toSvg(
         scale = optInt(o, "scale", 8),
         border = optInt(o, "border", 4),
@@ -298,14 +298,14 @@ proc initQr*(script: Script, module: Module) =
   script.addProc(module, "qrTerminal", @[paramDef("text", ttyString),
       paramDef("border", ttyInt, initValue(2'i64))], ttyString,
     proc (args: StackView, argc: int): Value =
-      let m = encodeQr(args[0].stringVal[])
+      let m = encodeQr(strFlat(args[0]))
       result = initValue(m.toTerminal(border = args[1].intVal.int)))
 
   script.addProc(module, "qrTerminal", @[paramDef("text", ttyString),
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(encodeQr(args[0].stringVal[], optOptions(o))
+      result = initValue(encodeQr(strFlat(args[0]), optOptions(o))
         .toTerminal(border = optInt(o, "border", 2))))
 
   #
@@ -316,7 +316,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      let m = encodeMicro(args[0].stringVal[],
+      let m = encodeMicro(strFlat(args[0]),
         ec = optEc(o, ecLow),
         version = MicroVersion(optInt(o, "version", int(mvAuto))),
         mask = optInt(o, "mask", -1))
@@ -327,7 +327,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(encodeMicro(args[0].stringVal[],
+      result = initValue(encodeMicro(strFlat(args[0]),
         ec = optEc(o, ecLow),
         version = MicroVersion(optInt(o, "version", int(mvAuto))),
         mask = optInt(o, "mask", -1))
@@ -337,7 +337,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(encodeRmqr(args[0].stringVal[],
+      result = initValue(encodeRmqr(strFlat(args[0]),
         ec = optEc(o, ecMedium),
         version = optStr(o, "version", ""))
         .toSvg(scale = optInt(o, "scale", 8),
@@ -347,7 +347,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(encodeRmqr(args[0].stringVal[],
+      result = initValue(encodeRmqr(strFlat(args[0]),
         ec = optEc(o, ecMedium),
         version = optStr(o, "version", ""))
         .toTerminal(border = optInt(o, "border", 2))))
@@ -356,7 +356,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(encodeModel1(args[0].stringVal[],
+      result = initValue(encodeModel1(strFlat(args[0]),
         ec = optEc(o, ecMedium),
         version = optInt(o, "version", 0),
         mask = optInt(o, "mask", -1))
@@ -367,7 +367,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(encodeModel1(args[0].stringVal[],
+      result = initValue(encodeModel1(strFlat(args[0]),
         ec = optEc(o, ecMedium),
         version = optInt(o, "version", 0),
         mask = optInt(o, "mask", -1))
@@ -381,7 +381,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("ring", ttyString), paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 2)
-      result = initValue(encodeAqr(args[0].stringVal[], args[1].stringVal[],
+      result = initValue(encodeAqr(strFlat(args[0]), strFlat(args[1]),
         ec = optEc(o, ecMedium),
         version = optInt(o, "version", 0))
         .toSvg(scale = optInt(o, "scale", 8),
@@ -391,7 +391,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("ring", ttyString), paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 2)
-      result = initValue(encodeAqr(args[0].stringVal[], args[1].stringVal[],
+      result = initValue(encodeAqr(strFlat(args[0]), strFlat(args[1]),
         ec = optEc(o, ecMedium),
         version = optInt(o, "version", 0))
         .toTerminal(border = optInt(o, "border", 2))))
@@ -405,8 +405,8 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 3)
-      result = initValue(encodeSqrc(args[0].stringVal[], args[1].stringVal[],
-        hexToBytes16(args[2].stringVal[]), optOptions(o),
+      result = initValue(encodeSqrc(strFlat(args[0]), strFlat(args[1]),
+        hexToBytes16(strFlat(args[2])), optOptions(o),
         extended = optBool(o, "extended", false))
         .toSvg(scale = optInt(o, "scale", 8),
                border = optInt(o, "border", 4))))
@@ -416,8 +416,8 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyString,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 3)
-      result = initValue(encodeSqrc(args[0].stringVal[], args[1].stringVal[],
-        hexToBytes16(args[2].stringVal[]), optOptions(o),
+      result = initValue(encodeSqrc(strFlat(args[0]), strFlat(args[1]),
+        hexToBytes16(strFlat(args[2])), optOptions(o),
         extended = optBool(o, "extended", false))
         .toTerminal(border = optInt(o, "border", 2))))
 
@@ -426,9 +426,9 @@ proc initQr*(script: Script, module: Module) =
       paramDef("publicData", ttyString, initValue("")),
       paramDef("extended", ttyBool, initValue(false))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(sealPrivate(args[0].stringVal[],
-        hexToBytes16(args[1].stringVal[]),
-        publicData = args[2].stringVal[],
+      result = initValue(sealPrivate(strFlat(args[0]),
+        hexToBytes16(strFlat(args[1])),
+        publicData = strFlat(args[2]),
         extended = args[3].boolVal)))
 
   script.addProc(module, "qrSqrcOpen", @[paramDef("blob", ttyString),
@@ -436,14 +436,14 @@ proc initQr*(script: Script, module: Module) =
       paramDef("publicData", ttyString, initValue("")),
       paramDef("extended", ttyBool, initValue(false))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(openPrivate(args[0].stringVal[],
-        hexToBytes16(args[1].stringVal[]),
-        publicData = args[2].stringVal[],
+      result = initValue(openPrivate(strFlat(args[0]),
+        hexToBytes16(strFlat(args[1])),
+        publicData = strFlat(args[2]),
         extended = args[3].boolVal)))
 
   script.addProc(module, "qrSqrcSplit", @[paramDef("text", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let parts = splitSqrcText(args[0].stringVal[])
+      let parts = splitSqrcText(strFlat(args[0]))
       result = initValue(%*{
         "extended": parts.extended,
         "blob": parts.blob,
@@ -454,13 +454,13 @@ proc initQr*(script: Script, module: Module) =
       paramDef("key", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
       result = initValue(sqrcResultToJson(decodeSqrcText(
-        args[0].stringVal[], hexToBytes16(args[1].stringVal[])))))
+        strFlat(args[0]), hexToBytes16(strFlat(args[1]))))))
 
   script.addProc(module, "qrSqrcDecodeRows", @[paramDef("rows", ttyJson),
       paramDef("key", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
       result = initValue(sqrcResultToJson(decodeSqrcMatrix(
-        rowsToMatrix(args[0].jsonVal), hexToBytes16(args[1].stringVal[])))))
+        rowsToMatrix(args[0].jsonVal), hexToBytes16(strFlat(args[1]))))))
 
   #
   # Payload builders
@@ -471,9 +471,9 @@ proc initQr*(script: Script, module: Module) =
       paramDef("encryption", ttyString, initValue("WPA")),
       paramDef("hidden", ttyBool, initValue(false))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(makeWifi(args[0].stringVal[],
-        password = args[1].stringVal[],
-        encryption = args[2].stringVal[],
+      result = initValue(makeWifi(strFlat(args[0]),
+        password = strFlat(args[1]),
+        encryption = strFlat(args[2]),
         hidden = args[3].boolVal)))
 
   script.addProc(module, "qrMecardPayload", @[paramDef("name", ttyString),
@@ -481,10 +481,10 @@ proc initQr*(script: Script, module: Module) =
       paramDef("email", ttyString, initValue("")),
       paramDef("url", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(makeMecard(args[0].stringVal[],
-        phone = args[1].stringVal[],
-        email = args[2].stringVal[],
-        url = args[3].stringVal[])))
+      result = initValue(makeMecard(strFlat(args[0]),
+        phone = strFlat(args[1]),
+        email = strFlat(args[2]),
+        url = strFlat(args[3]))))
 
   script.addProc(module, "qrVcardPayload", @[paramDef("card", ttyJson)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -503,21 +503,21 @@ proc initQr*(script: Script, module: Module) =
 
   script.addProc(module, "qrUrlPayload", @[paramDef("url", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(makeUrl(args[0].stringVal[])))
+      result = initValue(makeUrl(strFlat(args[0]))))
 
   script.addProc(module, "qrSmsPayload", @[paramDef("phone", ttyString),
       paramDef("message", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(makeSms(args[0].stringVal[],
-        message = args[1].stringVal[])))
+      result = initValue(makeSms(strFlat(args[0]),
+        message = strFlat(args[1]))))
 
   script.addProc(module, "qrEmailPayload", @[paramDef("to", ttyString),
       paramDef("subject", ttyString, initValue("")),
       paramDef("body", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(makeEmail(args[0].stringVal[],
-        subject = args[1].stringVal[],
-        body = args[2].stringVal[])))
+      result = initValue(makeEmail(strFlat(args[0]),
+        subject = strFlat(args[1]),
+        body = strFlat(args[2]))))
 
   #
   # Encoding to a matrix
@@ -527,7 +527,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyJson,
     proc (args: StackView, argc: int): Value =
       result = initValue(matrixToRows(
-        encodeQr(args[0].stringVal[], optOptions(optArg(args, argc, 1))))))
+        encodeQr(strFlat(args[0]), optOptions(optArg(args, argc, 1))))))
 
   script.addProc(module, "qrRowsBytes", @[paramDef("data", ttyJson),
       paramDef("options", ttyJson, initValue(newJObject()))], ttyJson,
@@ -540,7 +540,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyJson,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(matrixToRows(encodeMicro(args[0].stringVal[],
+      result = initValue(matrixToRows(encodeMicro(strFlat(args[0]),
         ec = optEc(o, ecLow),
         version = MicroVersion(optInt(o, "version", int(mvAuto))),
         mask = optInt(o, "mask", -1)))))
@@ -549,7 +549,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyJson,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(matrixToRows(encodeRmqr(args[0].stringVal[],
+      result = initValue(matrixToRows(encodeRmqr(strFlat(args[0]),
         ec = optEc(o, ecMedium),
         version = optStr(o, "version", "")))))
 
@@ -557,7 +557,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyJson,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 1)
-      result = initValue(matrixToRows(encodeModel1(args[0].stringVal[],
+      result = initValue(matrixToRows(encodeModel1(strFlat(args[0]),
         ec = optEc(o, ecMedium),
         version = optInt(o, "version", 0),
         mask = optInt(o, "mask", -1)))))
@@ -566,8 +566,8 @@ proc initQr*(script: Script, module: Module) =
       paramDef("ring", ttyString), paramDef("options", ttyJson, initValue(newJObject()))], ttyJson,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 2)
-      result = initValue(matrixToRows(encodeAqr(args[0].stringVal[],
-        args[1].stringVal[],
+      result = initValue(matrixToRows(encodeAqr(strFlat(args[0]),
+        strFlat(args[1]),
         ec = optEc(o, ecMedium),
         version = optInt(o, "version", 0)))))
 
@@ -576,8 +576,8 @@ proc initQr*(script: Script, module: Module) =
       paramDef("options", ttyJson, initValue(newJObject()))], ttyJson,
     proc (args: StackView, argc: int): Value =
       let o = optArg(args, argc, 3)
-      result = initValue(matrixToRows(encodeSqrc(args[0].stringVal[],
-        args[1].stringVal[], hexToBytes16(args[2].stringVal[]),
+      result = initValue(matrixToRows(encodeSqrc(strFlat(args[0]),
+        strFlat(args[1]), hexToBytes16(strFlat(args[2])),
         optOptions(o), extended = optBool(o, "extended", false)))))
 
   #
@@ -608,7 +608,7 @@ proc initQr*(script: Script, module: Module) =
   script.addProc(module, "qrDecodePgm", @[paramDef("path", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
       result = initValue(decodeResultToJson(decodeQrImage(
-        readPgm(args[0].stringVal[])))))
+        readPgm(strFlat(args[0]))))))
 
   script.addProc(module, "qrDecodeText", @[paramDef("rows", ttyJson)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -653,14 +653,14 @@ proc initQr*(script: Script, module: Module) =
       paramDef("nsym", ttyInt)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue(bytesToHex(rsEncodeParity(
-        hexToBytes(args[0].stringVal[]), args[1].intVal.int))))
+        hexToBytes(strFlat(args[0])), args[1].intVal.int))))
 
   # rsDecode corrects in place and raises when the errors exceed the budget,
   # so a failure is reported as ok=false rather than thrown.
   script.addProc(module, "qrRsDecodeHex", @[paramDef("codewords", ttyString),
       paramDef("nsym", ttyInt)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      var cw = hexToBytes(args[0].stringVal[])
+      var cw = hexToBytes(strFlat(args[0]))
       var ok = true
       try:
         rsDecode(cw, args[1].intVal.int)
@@ -671,7 +671,7 @@ proc initQr*(script: Script, module: Module) =
   script.addProc(module, "qrRsIsValid", @[paramDef("codewords", ttyString),
       paramDef("nsym", ttyInt)], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(rsIsValid(hexToBytes(args[0].stringVal[]),
+      result = initValue(rsIsValid(hexToBytes(strFlat(args[0])),
         args[1].intVal.int)))
 
   script.addProc(module, "qrGalois", @[paramDef("op", ttyString),
@@ -680,13 +680,13 @@ proc initQr*(script: Script, module: Module) =
       let
         a = uint8(args[1].intVal.int and 0xFF)
         b = uint8(args[2].intVal.int and 0xFF)
-      case args[0].stringVal[]
+      case strFlat(args[0])
       of "mul": result = initValue(int(gfMul(a, b)))
       of "div": result = initValue(int(gfDiv(a, b)))
       of "inv": result = initValue(int(gfInv(a)))
       of "pow": result = initValue(int(gfPow(a, b.int)))
       else: raise newException(QrBindError,
-        "unknown galois op: " & args[0].stringVal[] &
+        "unknown galois op: " & strFlat(args[0]) &
         " (expected mul, div, inv or pow)"))
 
   # `inv` takes one operand, everything else two
@@ -694,10 +694,10 @@ proc initQr*(script: Script, module: Module) =
       paramDef("a", ttyInt)], ttyInt,
     proc (args: StackView, argc: int): Value =
       let a = uint8(args[1].intVal.int and 0xFF)
-      case args[0].stringVal[]
+      case strFlat(args[0])
       of "inv": result = initValue(int(gfInv(a)))
       else: raise newException(QrBindError,
-        "galois op '" & args[0].stringVal[] &
+        "galois op '" & strFlat(args[0]) &
         "' needs two operands, only 'inv' takes one"))
 
   script.addProc(module, "qrPolyMul", @[paramDef("p", ttyJson),
@@ -722,7 +722,7 @@ proc initQr*(script: Script, module: Module) =
       paramDef("ec", ttyString, initValue("M"))], ttyInt,
     proc (args: StackView, argc: int): Value =
       result = initValue(int(numDataCodewords(args[0].intVal.int,
-        parseEc(args[1].stringVal[], ecMedium)))))
+        parseEc(strFlat(args[1]), ecMedium)))))
 
   script.addProc(module, "qrAlignmentPositions",
     @[paramDef("version", ttyInt)], ttyJson,
@@ -742,7 +742,7 @@ proc initQr*(script: Script, module: Module) =
     proc (args: StackView, argc: int): Value =
       result = initValue(microDataCapacity(
         MicroVersion(args[0].intVal.int),
-        parseEc(args[1].stringVal[], ecLow))))
+        parseEc(strFlat(args[1]), ecLow))))
 
   script.addProc(module, "qrRmqrSizeName", @[paramDef("version", ttyInt)], ttyString,
     proc (args: StackView, argc: int): Value =

@@ -84,7 +84,7 @@ suite "Enum - qualified access":
         apple = "Apple"
 
       apple
-      """, "undeclared identifier 'apple'")
+      """, "undeclared identifier `apple`")
 
   test "an unknown field is rejected":
     check failsWith("""
@@ -239,7 +239,7 @@ suite "Enum - name matching":
         apple = "Apple"
 
       fruits.apple
-      """, "undeclared identifier 'fruits'")
+      """, "undeclared identifier `fruits`")
 
   test "the first letter of a field name is significant":
     check failsWith("""

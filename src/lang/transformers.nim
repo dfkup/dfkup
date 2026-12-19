@@ -15,8 +15,12 @@
 
 import pkg/voodoo/extensibles
 
-const
-  CodegenModule* = "vancode/interpreter/codegen.nim"
+when defined(features.vancode.registerVm):
+  const
+    CodegenModule* = "vancode/interpreter/register/codegen.nim"
+else:
+  const
+    CodegenModule* = "vancode/interpreter/stack/codegen.nim"
 
 block extendvancodeAstAndCodeGen:
 
@@ -102,8 +106,15 @@ block extendvancodeAstAndCodeGen:
         # constant while the static type stays the enum's own. That is what
         # keeps `Fruits.apple` and `BadFruits.apple` distinct types, so `==`
         # refuses to compare values coming from two different enums.
-        gen.chunk.emit(opcPushS)
-        gen.chunk.emit(gen.chunk.getString(fieldValue))
+        when defined(features.vancode.registerVm):
+          let dst = gen.allocTemp()
+          gen.chunk.emit(opcRLoadS)
+          gen.chunk.emit(dst.uint16)
+          gen.chunk.emit(gen.chunk.getString(fieldValue))
+          gen.setExpr(dst, erkTemp)
+        else:
+          gen.chunk.emit(opcPushS)
+          gen.chunk.emit(gen.chunk.getString(fieldValue))
         return enumTy
 
   injectCodeHandler "CodeGenForwardDecl":
@@ -176,13 +187,13 @@ block extendvancodeAstAndCodeGen:
       let enumSyms = @[result]
       gen.addEnumProc("echo", enumSyms, gen.module.sym"void",
         proc (args: StackView, argc: int): Value =
-          if likely(args[0].typeId == tyString): echo args[0].stringVal[]
+          if likely(args[0].typeId == tyString): echo strFlat(args[0])
           else: echo $args[0])
 
       let sameEnum = proc (args: StackView, argc: int): Value =
         if args[0].typeId != tyString or args[1].typeId != tyString:
           return initValue(false)
-        result = initValue(args[0].stringVal[] == args[1].stringVal[])
+        result = initValue(strFlat(args[0]) == strFlat(args[1]))
 
       let notSameEnum = proc (args: StackView, argc: int): Value =
         result = sameEnum(args, argc)

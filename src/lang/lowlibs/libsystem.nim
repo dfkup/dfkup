@@ -88,7 +88,7 @@ proc initSystem*(script: Script, module: Module) =
   script.addProc(module, "echo", @[paramDef("x", ttyString)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       if likely(args[0].typeId == tyString):
-        sysEcho(args[0].stringVal[])
+        sysEcho(strFlat(args[0]))
       else:
         sysEcho("<nil>")
     )
@@ -149,7 +149,7 @@ proc initSystem*(script: Script, module: Module) =
 
   script.addProc(module, "&", @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].stringVal[] & args[1].stringVal[]))
+      result = initValue(strFlat(args[0]) & strFlat(args[1])))
 
   when not defined(wasm):
     #
@@ -157,39 +157,39 @@ proc initSystem*(script: Script, module: Module) =
     #
     script.addProc(module, "fileExists", @[paramDef("path", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.fileExists(args[0].stringVal[])))
+        result = initValue(os.fileExists(strFlat(args[0]))))
 
     script.addProc(module, "dirExists", @[paramDef("path", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.dirExists(args[0].stringVal[])))
+        result = initValue(os.dirExists(strFlat(args[0]))))
 
     script.addProc(module, "readFile", @[paramDef("path", ttyString)], ttyString,
       proc (args: StackView, argc: int): Value =
-        result = initValue(readFile(args[0].stringVal[])))
+        result = initValue(readFile(strFlat(args[0]))))
 
     script.addProc(module, "writeFile", @[paramDef("path", ttyString), paramDef("content", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        writeFile(args[0].stringVal[], args[1].stringVal[]))
+        writeFile(strFlat(args[0]), strFlat(args[1])))
 
     script.addProc(module, "copyFile", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        os.copyFile(args[0].stringVal[], args[1].stringVal[]))
+        os.copyFile(strFlat(args[0]), strFlat(args[1])))
 
     script.addProc(module, "moveFile", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        os.moveFile(args[0].stringVal[], args[1].stringVal[]))
+        os.moveFile(strFlat(args[0]), strFlat(args[1])))
 
     script.addProc(module, "removeFile", @[paramDef("path", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        os.removeFile(args[0].stringVal[]))
+        os.removeFile(strFlat(args[0])))
 
     script.addProc(module, "createDir", @[paramDef("path", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        os.createDir(args[0].stringVal[]))
+        os.createDir(strFlat(args[0])))
 
     script.addProc(module, "removeDir", @[paramDef("path", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        os.removeDir(args[0].stringVal[]))
+        os.removeDir(strFlat(args[0])))
 
     #
     # Directory listing
@@ -197,7 +197,7 @@ proc initSystem*(script: Script, module: Module) =
     script.addProc(module, "listDir", @[paramDef("path", ttyString)], ttyJson,
       proc (args: StackView, argc: int): Value =
         var arr = newJArray()
-        for kind, name in os.walkDir(args[0].stringVal[]):
+        for kind, name in os.walkDir(strFlat(args[0])):
           var entry = newJObject()
           entry["kind"] = %($kind)
           entry["name"] = %name
@@ -210,7 +210,7 @@ proc initSystem*(script: Script, module: Module) =
     script.addProc(module, "ls", @[paramDef("path", ttyString)], ttyArray,
       proc (args: StackView, argc: int): Value =
         var names: seq[string]
-        for kind, name in os.walkDir(args[0].stringVal[]):
+        for kind, name in os.walkDir(strFlat(args[0])):
           names.add(name)
         result = initArray(names.len)
         for i, n in names:
@@ -223,7 +223,7 @@ proc initSystem*(script: Script, module: Module) =
     script.addProc(module, "cd", @[paramDef("path", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
         try:
-          os.setCurrentDir(args[0].stringVal[])
+          os.setCurrentDir(strFlat(args[0]))
           result = initValue(true)
         except:
           result = initValue(false))
@@ -231,7 +231,7 @@ proc initSystem*(script: Script, module: Module) =
     script.addProc(module, "cp", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
         try:
-          os.copyFile(args[0].stringVal[], args[1].stringVal[])
+          os.copyFile(strFlat(args[0]), strFlat(args[1]))
           result = initValue(true)
         except:
           result = initValue(false))
@@ -239,7 +239,7 @@ proc initSystem*(script: Script, module: Module) =
     script.addProc(module, "mv", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
         try:
-          os.moveFile(args[0].stringVal[], args[1].stringVal[])
+          os.moveFile(strFlat(args[0]), strFlat(args[1]))
           result = initValue(true)
         except:
           result = initValue(false))
@@ -247,18 +247,18 @@ proc initSystem*(script: Script, module: Module) =
     script.addProc(module, "rm", @[paramDef("path", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
         try:
-          os.removeFile(args[0].stringVal[])
+          os.removeFile(strFlat(args[0]))
           result = initValue(true)
         except:
           try:
-            os.removeDir(args[0].stringVal[])
+            os.removeDir(strFlat(args[0]))
             result = initValue(true)
           except:
             result = initValue(false))
 
     script.addProc(module, "findExe", @[paramDef("exe", ttyString)], ttyString,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.findExe(args[0].stringVal[])))
+        result = initValue(os.findExe(strFlat(args[0]))))
 
     script.addProc(module, "pwd", @[], ttyString,
       proc (args: StackView, argc: int): Value =
@@ -266,11 +266,11 @@ proc initSystem*(script: Script, module: Module) =
 
     script.addProc(module, "putEnv", @[paramDef("key", ttyString), paramDef("val", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        envvars.putEnv(args[0].stringVal[], args[1].stringVal[]))
+        envvars.putEnv(strFlat(args[0]), strFlat(args[1])))
 
     script.addProc(module, "delEnv", @[paramDef("key", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        envvars.delEnv(args[0].stringVal[]))
+        envvars.delEnv(strFlat(args[0])))
 
   #
   # Path operations
@@ -282,24 +282,24 @@ proc initSystem*(script: Script, module: Module) =
 
     script.addProc(module, "setCurrentDir", @[paramDef("path", ttyString)], ttyVoid,
       proc (args: StackView, argc: int): Value =
-        os.setCurrentDir(args[0].stringVal[]))
+        os.setCurrentDir(strFlat(args[0])))
 
   script.addProc(module, "joinPath", @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(os.joinPath(args[0].stringVal[], args[1].stringVal[])))
+      result = initValue(os.joinPath(strFlat(args[0]), strFlat(args[1]))))
 
   script.addProc(module, "parentDir", @[paramDef("path", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(os.parentDir(args[0].stringVal[])))
+      result = initValue(os.parentDir(strFlat(args[0]))))
 
   when not defined(wasm):
     script.addProc(module, "expandFilename", @[paramDef("path", ttyString)], ttyString,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.expandFilename(args[0].stringVal[])))
+        result = initValue(os.expandFilename(strFlat(args[0]))))
 
     script.addProc(module, "absolutePath", @[paramDef("path", ttyString)], ttyString,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.absolutePath(args[0].stringVal[])))
+        result = initValue(os.absolutePath(strFlat(args[0]))))
 
   when not defined(wasm):
     #
@@ -307,11 +307,11 @@ proc initSystem*(script: Script, module: Module) =
     #
     script.addProc(module, "getEnv", @[paramDef("key", ttyString)], ttyString,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.getEnv(args[0].stringVal[])))
+        result = initValue(os.getEnv(strFlat(args[0]))))
 
     script.addProc(module, "existsEnv", @[paramDef("key", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.existsEnv(args[0].stringVal[])))
+        result = initValue(os.existsEnv(strFlat(args[0]))))
 
     script.addProc(module, "getAppDir", @[], ttyString,
       proc (args: StackView, argc: int): Value =
@@ -338,7 +338,7 @@ proc initSystem*(script: Script, module: Module) =
     # System information
     #
     # The return type is a real object symbol carrying `objectFields`, not the
-    # builtin `object`. dfkup is built without `vancodeGradualTypes`, so type
+    # builtin `object`. dfkup is built without `features.vancode.gradualTypes`, so type
     # checking is strict: a foreign proc returning the builtin `object` resolves
     # to a type with no declared fields, and `info.cpuCores` would then be
     # rejected as a non-existent field at compile time. Declaring the fields the
@@ -382,7 +382,7 @@ proc initSystem*(script: Script, module: Module) =
     #
     script.addProc(module, "getFileSize", @[paramDef("path", ttyString)], ttyInt,
       proc (args: StackView, argc: int): Value =
-        result = initValue(os.getFileSize(args[0].stringVal[]).int64))
+        result = initValue(os.getFileSize(strFlat(args[0])).int64))
 
   when not defined(wasm):
     #
@@ -390,11 +390,11 @@ proc initSystem*(script: Script, module: Module) =
     #
     script.addProc(module, "exec", @[paramDef("cmd", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
-        result = initValue(osproc.execCmd(args[0].stringVal[]) == 0))
+        result = initValue(osproc.execCmd(strFlat(args[0])) == 0))
 
     script.addProc(module, "execOut", @[paramDef("cmd", ttyString)], ttyString,
       proc (args: StackView, argc: int): Value =
-        result = initValue(osproc.execCmdEx(args[0].stringVal[]).output))
+        result = initValue(osproc.execCmdEx(strFlat(args[0])).output))
 
     # `execShell` hands the command to the system shell, so `&&`, pipes and
     # `$VAR` all work, unlike `exec` which execs directly. That means the command
@@ -415,7 +415,7 @@ proc initSystem*(script: Script, module: Module) =
     # anyway. `execShellOut` below is the capturing counterpart.
     script.addProc(module, "execShell", @[paramDef("cmd", ttyString)], ttyBool,
       proc (args: StackView, argc: int): Value =
-        var process = osproc.startProcess(shellWrap(args[0].stringVal[]),
+        var process = osproc.startProcess(shellWrap(strFlat(args[0])),
           options = {poEvalCommand, poUsePath, poParentStreams})
         defer: close(process)
         result = initValue(process.waitForExit() == 0))
@@ -425,7 +425,7 @@ proc initSystem*(script: Script, module: Module) =
     # merges stderr into stdout by default, which is what you want here.
     script.addProc(module, "execShellOut", @[paramDef("cmd", ttyString)], ttyJson,
       proc (args: StackView, argc: int): Value =
-        let p = osproc.execCmdEx(shellWrap(args[0].stringVal[]),
+        let p = osproc.execCmdEx(shellWrap(strFlat(args[0])),
           options = {poEvalCommand, poUsePath})
         var j = newJObject()
         j["output"] = %p.output
@@ -437,12 +437,12 @@ proc initSystem*(script: Script, module: Module) =
   #
   script.addProc(module, "fmt", @[paramDef("tmpl", ttyString), paramDef("args", ttyObject)], ttyString,
     proc (args: StackView, argc: int): Value =
-      var s = args[0].stringVal[]
+      var s = strFlat(args[0])
       let obj = args[1].objectVal
       for i, key in obj.keys:
         let valRep =
           case obj.fields[i].typeId
-          of tyString: obj.fields[i].refVal.stringVal[]
+          of tyString: strFlat(obj.fields[i].refVal)
           of tyInt: $obj.fields[i].intVal
           of tyFloat: $obj.fields[i].floatVal
           of tyBool: $obj.fields[i].boolVal
@@ -478,7 +478,7 @@ proc initSystem*(script: Script, module: Module) =
 
   script.addProc(module, "len", @[paramDef("data", ttyString)], ttyInt,
     proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].stringVal[].len.int64))
+      result = initValue(strFlat(args[0]).len.int64))
 
   script.addProc(module, "high", @[paramDef("data", ttyJson)], ttyInt,
     proc (args: StackView, argc: int): Value =

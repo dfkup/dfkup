@@ -17,7 +17,7 @@ proc valueEq(a, b: Value): bool =
   of tyBool:   result = a.boolVal == b.boolVal
   of tyInt:    result = a.intVal == b.intVal
   of tyFloat:  result = a.floatVal == b.floatVal
-  of tyString: result = a.stringVal[] == b.stringVal[]
+  of tyString: result = strFlat(a) == strFlat(b)
   else:        result = false
 
 proc valueLess(a, b: Value): bool =
@@ -25,7 +25,7 @@ proc valueLess(a, b: Value): bool =
   case a.typeId
   of tyInt:    result = a.intVal < b.intVal
   of tyFloat:  result = a.floatVal < b.floatVal
-  of tyString: result = a.stringVal[] < b.stringVal[]
+  of tyString: result = strFlat(a) < strFlat(b)
   else:        result = false
 
 template makeArrayIntTy(module: Module): Sym =

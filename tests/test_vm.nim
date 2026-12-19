@@ -2,7 +2,7 @@ import std/[unittest, options]
 import ../src/lang/transformers
 import pkg/vancode/interpreter/[ast, codegen, chunk, sym, vm, value]
 import ../src/lang/[parser, lowlibs/libsystem]
-when defined(vancodeJitNim):
+when defined(features.vancode.jit):
   import pkg/vancode/interpreter/jit/jit
 
 proc run(code: string): string =
@@ -24,7 +24,7 @@ proc run(code: string): string =
   if resultVal != nil and resultVal.typeId notin {tyNil}:
     result = $resultVal
 
-when defined(vancodeJitNim):
+when defined(features.vancode.jit):
   proc runJit(code: string, procName = ""): tuple[output: string, jit: bool] =
     ## Same pipeline as run(), but with production JIT wiring
     ## (installJit + hot-code detection) so method compilation engages.
@@ -115,7 +115,7 @@ suite "VM - blocks":
   test "while loop body type":
     check run("var x = 0\nwhile x < 3:\n  x = x + 1") == ""
 
-when defined(vancodeJitNim):
+when defined(features.vancode.jit):
   const tailRecSum = "fn tail_rec_sum(n, acc: int): int =\n" &
     "  if n == 0:\n" &
     "    return acc\n" &

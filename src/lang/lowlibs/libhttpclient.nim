@@ -110,7 +110,7 @@ proc titleCaseHeader(key: string): string =
 
 proc argStr(args: StackView, i: int): string =
   ## A string argument that may be omitted or nil.
-  if args[i].typeId == tyString: args[i].stringVal[] else: ""
+  if args[i].typeId == tyString: strFlat(args[i]) else: ""
 
 proc splitBodyOpts(args: StackView, argc: int, bodyIdx, optsIdx: int):
     tuple[body: string, opts: JsonNode] =

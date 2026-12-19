@@ -37,13 +37,13 @@ proc initStrongpwd*(script: Script, module: Module) =
 
   script.addProc(module, "checkPassword", @[paramDef("pw", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      result = initValue(resultToJson(passwordStrength(args[0].stringVal[]))))
+      result = initValue(resultToJson(passwordStrength(strFlat(args[0])))))
 
   script.addProc(module, "checkPasswordWithWords", @[paramDef("pw", ttyString),
       paramDef("words", ttyJson)], ttyJson,
     proc (args: StackView, argc: int): Value =
       let words = seqFromJson(args[1].jsonVal)
-      result = initValue(resultToJson(passwordStrength(args[0].stringVal[], words))))
+      result = initValue(resultToJson(passwordStrength(strFlat(args[0]), words))))
 
   script.addProc(module, "newPwdDict", @[paramDef("words", ttyJson)], ttyPointer,
     proc (args: StackView, argc: int): Value =
@@ -57,12 +57,12 @@ proc initStrongpwd*(script: Script, module: Module) =
   script.addProc(module, "checkPasswordWithDict", @[paramDef("pw", ttyString),
       paramDef("dict", ttyPointer)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      result = initValue(resultToJson(passwordStrength(args[0].stringVal[], getDict(args[1])))))
+      result = initValue(resultToJson(passwordStrength(strFlat(args[0]), getDict(args[1])))))
 
   script.addProc(module, "pwdStrength", @[paramDef("pw", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue($passwordStrength(args[0].stringVal[]).strength))
+      result = initValue($passwordStrength(strFlat(args[0])).strength))
 
   script.addProc(module, "pwdScore", @[paramDef("pw", ttyString)], ttyFloat,
     proc (args: StackView, argc: int): Value =
-      result = initValue(passwordStrength(args[0].stringVal[]).score.float64))
+      result = initValue(passwordStrength(strFlat(args[0])).score.float64))

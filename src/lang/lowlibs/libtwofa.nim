@@ -66,12 +66,12 @@ proc initTwofa*(script: Script, module: Module) =
       paramDef("interval", ttyInt, initValue(30'i64)),
       paramDef("algo", ttyString, initValue("SHA1"))], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapTotp(initTotp(args[0].stringVal[],
+      result = wrapTotp(initTotp(strFlat(args[0]),
         digits = args[3].intVal.int.OTPDigits,
         interval = args[4].intVal.int,
-        algorithm = parseAlgo(args[5].stringVal[]),
-        issuer = args[1].stringVal[],
-        accountName = args[2].stringVal[])))
+        algorithm = parseAlgo(strFlat(args[5])),
+        issuer = strFlat(args[1]),
+        accountName = strFlat(args[2]))))
 
   script.addProc(module, "totpNow", @[paramDef("h", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -88,7 +88,7 @@ proc initTwofa*(script: Script, module: Module) =
       paramDef("timestamp", ttyInt, initValue(0'i64)),
       paramDef("window", ttyInt, initValue(1'i64))], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(getTotp(args[0]).verify(parseInt(args[1].stringVal[]),
+      result = initValue(getTotp(args[0]).verify(parseInt(strFlat(args[1])),
         args[2].intVal.int, args[3].intVal.int)))
 
   script.addProc(module, "totpUri", @[paramDef("h", ttyPointer)], ttyString,
@@ -110,11 +110,11 @@ proc initTwofa*(script: Script, module: Module) =
       paramDef("digits", ttyInt, initValue(6'i64)),
       paramDef("algo", ttyString, initValue("SHA1"))], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapHotp(initHotp(args[0].stringVal[],
+      result = wrapHotp(initHotp(strFlat(args[0]),
         digits = args[4].intVal.int.OTPDigits,
-        algorithm = parseAlgo(args[5].stringVal[]),
-        issuer = args[2].stringVal[],
-        accountName = args[3].stringVal[],
+        algorithm = parseAlgo(strFlat(args[5])),
+        issuer = strFlat(args[2]),
+        accountName = strFlat(args[3]),
         counter = args[1].intVal.int)))
 
   script.addProc(module, "hotpAt", @[paramDef("h", ttyPointer),
@@ -132,7 +132,7 @@ proc initTwofa*(script: Script, module: Module) =
       paramDef("code", ttyString),
       paramDef("counter", ttyInt, initValue(0'i64))], ttyBool,
     proc (args: StackView, argc: int): Value =
-      result = initValue(getHotp(args[0]).verify(parseInt(args[1].stringVal[]),
+      result = initValue(getHotp(args[0]).verify(parseInt(strFlat(args[1])),
         args[2].intVal.int)))
 
   script.addProc(module, "hotpUri", @[paramDef("h", ttyPointer),
@@ -144,12 +144,12 @@ proc initTwofa*(script: Script, module: Module) =
       paramDef("label", ttyString),
       paramDef("issuer", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(genTotpUri(args[0].stringVal[], args[1].stringVal[],
-        args[2].stringVal[])))
+      result = initValue(genTotpUri(strFlat(args[0]), strFlat(args[1]),
+        strFlat(args[2]))))
 
   script.addProc(module, "genHotpUri", @[paramDef("secret", ttyString),
       paramDef("label", ttyString),
       paramDef("issuer", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
-      result = initValue(genHotpUri(args[0].stringVal[], args[1].stringVal[],
-        args[2].stringVal[])))
+      result = initValue(genHotpUri(strFlat(args[0]), strFlat(args[1]),
+        strFlat(args[2]))))

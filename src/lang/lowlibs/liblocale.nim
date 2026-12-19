@@ -26,7 +26,7 @@ proc initLocale*(script: Script, module: Module) =
 
   script.addProc(module, "openMo", @[paramDef("path", ttyString)], ttyPointer,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, openMoCatalog(args[0].stringVal[]))
+      result = initValue(tyPointer, openMoCatalog(strFlat(args[0])))
   )
 
   script.addProc(module, "closeMo", @[paramDef("cat", ttyPointer)], ttyVoid,
@@ -39,7 +39,7 @@ proc initLocale*(script: Script, module: Module) =
     @[paramDef("cat", ttyPointer), paramDef("msgid", ttyString)], ttyString,
     impl = proc (args: StackView, argc: int): Value =
       let c = asMo(args[0].objectVal.foreign.data)
-      result = initValue(translate(c, args[1].stringVal[]))
+      result = initValue(translate(c, strFlat(args[1])))
   )
 
   script.addProc(module, "ntranslateMo",
@@ -48,7 +48,7 @@ proc initLocale*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let c = asMo(args[0].objectVal.foreign.data)
       let cc = compileMo(c)
-      result = initValue(ntranslate(cc, args[1].stringVal[], args[2].stringVal[], int(args[3].intVal)))
+      result = initValue(ntranslate(cc, strFlat(args[1]), strFlat(args[2]), int(args[3].intVal)))
   )
 
   script.addProc(module, "pluralIndexMo",
@@ -65,7 +65,7 @@ proc initLocale*(script: Script, module: Module) =
 
   script.addProc(module, "openPo", @[paramDef("path", ttyString)], ttyPointer,
     impl = proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, openPoCatalog(args[0].stringVal[]))
+      result = initValue(tyPointer, openPoCatalog(strFlat(args[0])))
   )
 
   script.addProc(module, "closePo", @[paramDef("cat", ttyPointer)], ttyVoid,
@@ -79,7 +79,7 @@ proc initLocale*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let c = asPo(args[0].objectVal.foreign.data)
       let cc = compilePo(c)
-      result = initValue(translate(cc, args[1].stringVal[]))
+      result = initValue(translate(cc, strFlat(args[1])))
   )
 
   script.addProc(module, "ntranslatePo",
@@ -88,7 +88,7 @@ proc initLocale*(script: Script, module: Module) =
     impl = proc (args: StackView, argc: int): Value =
       let c = asPo(args[0].objectVal.foreign.data)
       let cc = compilePo(c)
-      result = initValue(ntranslate(cc, args[1].stringVal[], args[2].stringVal[], int(args[3].intVal)))
+      result = initValue(ntranslate(cc, strFlat(args[1]), strFlat(args[2]), int(args[3].intVal)))
   )
 
   script.addProc(module, "poHeaders", @[paramDef("cat", ttyPointer)], ttyJson,

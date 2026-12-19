@@ -91,7 +91,7 @@ proc findConfigCommand*(cfg: Value, name: string): string =
   for i, command in commands.objectVal.fields:
     if commandName(commands, i) == name:
       # Entries were already validated as strings by `commandsObject`.
-      return command.toValue.stringVal[]
+      return strFlat(command.toValue)
   let available = commands.objectVal.keys.join(", ")
   if available.len == 0:
     raise newException(ValueError, "unknown config command \"" & name &

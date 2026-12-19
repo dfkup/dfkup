@@ -40,16 +40,16 @@ proc initCsv*(script: Script, module: Module) =
   script.addProc(module, "parseCsv", @[paramDef("s", ttyString),
       paramDef("delimiter", ttyString, initValue(","))], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let d = args[1].stringVal[]
+      let d = strFlat(args[1])
       let delim = if d.len > 0: d[0] else: ','
-      result = initValue(parseCsvString(args[0].stringVal[], delim)))
+      result = initValue(parseCsvString(strFlat(args[0]), delim)))
 
   script.addProc(module, "parseCsvFile", @[paramDef("path", ttyString),
       paramDef("delimiter", ttyString, initValue(","))], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let d = args[1].stringVal[]
+      let d = strFlat(args[1])
       var options = defaultCsvOptions()
       options.delimiter = if d.len > 0: d[0] else: ','
-      var mf = memfiles.open(args[0].stringVal[], mode = fmRead)
+      var mf = memfiles.open(strFlat(args[0]), mode = fmRead)
       defer: mf.close()
       result = initValue(collectCsv(mf, options)))

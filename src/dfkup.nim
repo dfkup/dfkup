@@ -122,7 +122,7 @@ proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetec
 
   var prefs = VMPreferences(enableHotCodeDetection : enableHotCodeDetection)
   var vmInstance = newVirtualMachine(prefs)
-  when defined(vancodeJitNim):
+  when defined(features.vancode.jit):
     # Gate the install itself, not just detection: the VM's hot-proc
     # path checks `compileProcHook != nil` without consulting the
     # preference, so an installed-but-disabled JIT would still compile
@@ -134,7 +134,7 @@ proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetec
   setStdlibVms(cast[pointer](vmInstance))
   
   vmInstance.prewarmScriptOps(script)
-  when defined(vancodeJitNim):
+  when defined(features.vancode.jit):
     detectRecursiveAndCompile(vmInstance, enableHotCodeDetection)
   try:
     let resultVal = vmInstance.interpret(script, mainChunk)

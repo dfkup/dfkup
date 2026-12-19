@@ -100,15 +100,15 @@ proc initFeed*(script: Script, module: Module) =
 
   script.addProc(module, "parseAtom", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapFeed(parseAtom(args[0].stringVal[])))
+      result = wrapFeed(parseAtom(strFlat(args[0]))))
 
   script.addProc(module, "parseAtomFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapFeed(parseAtom(readFile(args[0].stringVal[]))))
+      result = wrapFeed(parseAtom(readFile(strFlat(args[0])))))
 
   script.addProc(module, "fetchAtom", @[paramDef("url", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapFeed(fetchAtom(args[0].stringVal[])))
+      result = wrapFeed(fetchAtom(strFlat(args[0]))))
 
   script.addProc(module, "feedInfo", @[paramDef("feed", ttyPointer)], ttyJson,
     proc (args: StackView, argc: int): Value =

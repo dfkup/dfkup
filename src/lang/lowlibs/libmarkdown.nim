@@ -100,23 +100,23 @@ proc initMarkdown*(script: Script, module: Module) =
 
   script.addProc(module, "parseMarkdown", @[paramDef("source", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(args[0].stringVal[])))))
+      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(strFlat(args[0]))))))
 
   script.addProc(module, "parseMarkdown", @[paramDef("source", ttyString),
       paramDef("opts", ttyJson)], ttyPointer,
     proc (args: StackView, argc: int): Value =
       let opts = buildOptions(args[1].jsonVal)
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(args[0].stringVal[]), opts))))
+      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(strFlat(args[0])), opts))))
 
   script.addProc(module, "parseMarkdownFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(readFile(args[0].stringVal[]))))))
+      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(readFile(strFlat(args[0])))))))
 
   script.addProc(module, "parseMarkdownFile", @[paramDef("path", ttyString),
       paramDef("opts", ttyJson)], ttyPointer,
     proc (args: StackView, argc: int): Value =
       let opts = buildOptions(args[1].jsonVal)
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(readFile(args[0].stringVal[])), opts))))
+      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(readFile(strFlat(args[0]))), opts))))
 
   script.addProc(module, "getHtml", @[paramDef("doc", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =

@@ -36,11 +36,11 @@ proc initXml*(script: Script, module: Module) =
 
   script.addProc(module, "parseXml", @[paramDef("s", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapNode(fromXml(args[0].stringVal[])))
+      result = wrapNode(fromXml(strFlat(args[0]))))
 
   script.addProc(module, "parseXmlFile", @[paramDef("path", ttyString)], ttyPointer,
     proc (args: StackView, argc: int): Value =
-      result = wrapNode(fromXml(readFile(args[0].stringVal[]))))
+      result = wrapNode(fromXml(readFile(strFlat(args[0])))))
 
   script.addProc(module, "tagName", @[paramDef("node", ttyPointer)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -59,10 +59,10 @@ proc initXml*(script: Script, module: Module) =
       paramDef("default", ttyString, initValue(""))], ttyString,
     proc (args: StackView, argc: int): Value =
       let n = getNode(args[0])
-      if n != nil and n.kind == xnElement and n.attrs.hasKey(args[1].stringVal[]):
-        result = initValue(n.attrs[args[1].stringVal[]])
+      if n != nil and n.kind == xnElement and n.attrs.hasKey(strFlat(args[1])):
+        result = initValue(n.attrs[strFlat(args[1])])
       else:
-        result = initValue(args[2].stringVal[]))
+        result = initValue(strFlat(args[2])))
 
   script.addProc(module, "childCount", @[paramDef("node", ttyPointer)], ttyInt,
     proc (args: StackView, argc: int): Value =
@@ -89,7 +89,7 @@ proc initXml*(script: Script, module: Module) =
       var found: XmlNode = nil
       if n != nil and n.kind == xnElement:
         for c in n.children:
-          if c.kind == xnElement and c.tag == args[1].stringVal[]:
+          if c.kind == xnElement and c.tag == strFlat(args[1]):
             found = c
             break
       result = wrapNode(found))

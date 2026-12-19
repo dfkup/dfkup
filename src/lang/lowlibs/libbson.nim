@@ -22,5 +22,5 @@ proc initBson*(script: Script, module: Module) =
 
   script.addProc(module, "decodeBson", @[paramDef("s", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      let s = args[0].stringVal[]
+      let s = strFlat(args[0])
       result = initValue(decodeBson(toOpenArrayByte(s, 0, s.high))))

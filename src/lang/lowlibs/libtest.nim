@@ -71,7 +71,7 @@ proc valuesEqual(a, b: Value): bool =
   of tyString:
     if a.stringVal == nil or b.stringVal == nil:
       return a.stringVal == nil and b.stringVal == nil
-    a.stringVal[] == b.stringVal[]
+    strFlat(a) == strFlat(b)
   of tyJsonStorage:
     if a.jsonVal == nil or b.jsonVal == nil:
       return a.jsonVal == nil and b.jsonVal == nil
@@ -153,7 +153,7 @@ proc initTest*(script: Script, module: Module) =
     @[paramDef("name", ttyString), paramDef("body", ttyProc)], ttyVoid,
     proc (args: StackView, argc: int): Value =
       let tname =
-        if args[0].stringVal == nil: "" else: args[0].stringVal[]
+        if args[0].stringVal == nil: "" else: strFlat(args[0])
       let msg = runTestBody(args[1])
       if msg.len == 0:
         inc testPassCount

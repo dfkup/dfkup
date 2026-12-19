@@ -16,7 +16,7 @@ proc initJson*(script: Script, module: Module) =
 
   script.addProc(module, "parseJson", @[paramDef("s", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      result = initValue(fromJson(args[0].stringVal[])))
+      result = initValue(fromJson(strFlat(args[0]))))
 
   script.addProc(module, "dumpJson", @[paramDef("v", ttyJson)], ttyString,
     proc (args: StackView, argc: int): Value =
@@ -35,7 +35,7 @@ proc initJson*(script: Script, module: Module) =
       of tyFloat:
         result = initValue(newJFloat(v.floatVal))
       of tyString:
-        result = initValue(newJString(v.stringVal[]))
+        result = initValue(newJString(strFlat(v)))
       of tyJsonStorage:
         result = v
       of tyArrayObject:
@@ -47,7 +47,7 @@ proc initJson*(script: Script, module: Module) =
           of tyBool: arr.add(newJBool(elem.boolVal))
           of tyInt: arr.add(newJInt(elem.intVal))
           of tyFloat: arr.add(newJFloat(elem.floatVal))
-          of tyString: arr.add(newJString(elem.stringVal[]))
+          of tyString: arr.add(newJString(strFlat(elem)))
           of tyJsonStorage: arr.add(elem.jsonVal)
           else: arr.add(newJString($elem))
         result = initValue(arr)
@@ -86,7 +86,7 @@ proc initJson*(script: Script, module: Module) =
   script.addProc(module, "join", @[paramDef("arr", ttyJson), paramDef("sep", ttyString)], ttyString,
     proc (args: StackView, argc: int): Value =
       result = initValue("")
-      let sep = args[1].stringVal[]
+      let sep = strFlat(args[1])
       let joiner = proc(v: JsonNode): string =
         case v.kind
         of JString: v.getStr()
@@ -96,16 +96,16 @@ proc initJson*(script: Script, module: Module) =
         of JNull: "null"
         else: ""
       for i, v in args[0].jsonVal.elems:
-        result.stringVal[] = result.stringVal[] & joiner(v)
+        result = initValue(strFlat(result) & joiner(v))
         if i < args[0].jsonVal.elems.len - 1:
-          result.stringVal[] = result.stringVal[] & sep)
+          result = initValue(strFlat(result) & sep))
 
   script.addProc(module, "get", @[paramDef("obj", ttyJson),
       paramDef("key", ttyString),
       paramDef("default", ttyJson, initValue(newJNull()))], ttyJson,
     proc (args: StackView, argc: int): Value =
-      if args[0].jsonVal.kind == JObject and args[0].jsonVal.hasKey(args[1].stringVal[]):
-        result = initValue(args[0].jsonVal[args[1].stringVal[]])
+      if args[0].jsonVal.kind == JObject and args[0].jsonVal.hasKey(strFlat(args[1])):
+        result = initValue(args[0].jsonVal[strFlat(args[1])])
       else:
         result = args[2])
 
@@ -113,10 +113,10 @@ proc initJson*(script: Script, module: Module) =
       paramDef("key", ttyString),
       paramDef("default", ttyString)], ttyJson,
     proc (args: StackView, argc: int): Value =
-      if args[0].jsonVal.kind == JObject and args[0].jsonVal.hasKey(args[1].stringVal[]):
-        result = initValue(args[0].jsonVal[args[1].stringVal[]])
+      if args[0].jsonVal.kind == JObject and args[0].jsonVal.hasKey(strFlat(args[1])):
+        result = initValue(args[0].jsonVal[strFlat(args[1])])
       else:
-        result = initValue(newJString(args[2].stringVal[])))
+        result = initValue(newJString(strFlat(args[2]))))
 
   script.addProc(module, "getStr", @[paramDef("v", ttyJson)], ttyString,
     proc (args: StackView, argc: int): Value =
