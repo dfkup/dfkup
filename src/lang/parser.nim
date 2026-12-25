@@ -741,7 +741,8 @@ proc bodyUsesResult(n: Node): bool =
     return false
   if n.kind == nkIdent and n.ident == "result":
     return true
-  if n.kind in {nkEmpty, nkNil, nkBool, nkInt, nkFloat, nkString, nkIdent}:
+  if n.kind in {nkEmpty, nkNil, nkBool, nkInt, nkFloat, nkString, nkIdent,
+      nkDocComment}:
     return false
   for child in n.children:
     if bodyUsesResult(child):
