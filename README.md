@@ -48,7 +48,6 @@ usage: dfkup <command> [args] [options]
 
 Scripting
   run <script>            run a .dfkup/.kup script
-          --nojit         disable the JIT compiler
   exec <code>             execute dfkup code inline
   conf [command]          run a config.kup, optionally executing one configured command
 
@@ -229,12 +228,12 @@ Multi-language benchmark results live in [benchmarks/README.md](./benchmarks/REA
 
 
 ### Notes
-DFkup is built on top of [VanCode, a modular CodeGen, VM and JIT compiler](https://github.com/openpeeps/vancode) written in Nim. The JIT compiler is powered by a pure Nim [DynASM (dynamic assembler)](https://github.com/nimbase/dynasm-nim).
+DFkup runs on the register-based VanCode backend (vanjit), compiled in-process into the single `dfkup` binary. The JIT compiler is always on (there is no `--nojit` switch); on wasm32 it declines and the interpreter runs. JSON values are plain object/array cells, so `echo` of a JSON-origin value uses dfkup object syntax (`{a: 1}`); use `dumpJson` for compact JSON output.
 
 ## Roadmap
 - [x] Lexer (`tests/test_lexer.nim`)
 - [x] Parser with AST output (`dfkup ast`, `tests/test_parser.nim`)
-- [x] VanCode wiring — bytecode compiler, VM and JIT, on by default (`--nojit` opts out; `tests/test_vm.nim`)
+- [x] VanCode wiring — bytecode compiler, register VM and JIT, always on (`tests/test_vm.nim`)
 - [x] Standard library — 39 `std/*` modules compiled into the binary, initialized lazily on first import
 - [x] Package manager (`pkg/` imports, `dfkup pkg` on datpkgr)
 - [x] Test runner (`dfkup test` over `tests/**/*.test.kup`, `std/test` assertions)

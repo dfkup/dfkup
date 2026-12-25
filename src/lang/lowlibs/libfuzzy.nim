@@ -7,41 +7,44 @@
 
 ## `std/fuzzy` — fuzzy string matching for dfkup.
 
+import ../transformers
 import std/[json, strutils]
 import pkg/openparser/fuzzy
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initFuzzy*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "fuzzyScore",
+proc initFuzzy*(script: Script, module: Module, p: VmProcess) =
+  discard p
+
+
+  add("fuzzyScore",
     @[paramDef("query", ttyString), paramDef("candidate", ttyString)], ttyFloat,
-    impl = proc (args: StackView, argc: int): Value =
-      let r = fuzzyScore(strFlat(args[0]), strFlat(args[1]))
-      result = initValue(float64(r.score))
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let r = fuzzyScore(strVal(args[0]), strVal(args[1]))
+      newFloat(float64(r.score)))
 
-  script.addProc(module, "fuzzyMatched",
+  add("fuzzyMatched",
     @[paramDef("query", ttyString), paramDef("candidate", ttyString)], ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      let r = fuzzyScore(strFlat(args[0]), strFlat(args[1]))
-      result = initValue(r.matched)
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let r = fuzzyScore(strVal(args[0]), strVal(args[1]))
+      newBool(r.matched))
 
-  script.addProc(module, "fuzzyPositions",
+  add("fuzzyPositions",
     @[paramDef("query", ttyString), paramDef("candidate", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let r = fuzzyScore(strFlat(args[0]), strFlat(args[1]))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let r = fuzzyScore(strVal(args[0]), strVal(args[1]))
       var parts: seq[string]
-      for p in r.positions: parts.add($p)
-      result = initValue(parts.join(","))
-  )
+      for pos in r.positions: parts.add($pos)
+      newStr(rt, parts.join(",")))
 
-  script.addProc(module, "fuzzySearch",
+  add("fuzzySearch",
     @[paramDef("query", ttyString), paramDef("candidates", ttyString)], ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      let query = strFlat(args[0])
-      let cands = strFlat(args[1]).splitLines()
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let query = strVal(args[0])
+      let cands = strVal(args[1]).splitLines()
       let res = fuzzySearch(query, cands)
       var arr = newJArray()
       for m in res:
@@ -49,8 +52,7 @@ proc initFuzzy*(script: Script, module: Module) =
         o["text"] = %m.text
         o["score"] = %float64(m.score)
         var pos = newJArray()
-        for p in m.positions: pos.add(%p)
+        for pos2 in m.positions: pos.add(%pos2)
         o["positions"] = pos
         arr.add(o)
-      result = initValue(arr)
-  )
+      jsonToValue(rt, arr))

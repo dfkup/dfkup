@@ -5,146 +5,141 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import std/[strutils, sequtils, json]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import std/[strutils, sequtils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initStrings*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "contains", @[p("s", ttyString), p("sub", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).contains(strFlat(args[1]))))
+proc initStrings*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
-  script.addProc(module, "startsWith", @[p("s", ttyString), p("prefix", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).startsWith(strFlat(args[1]))))
 
-  script.addProc(module, "endsWith", @[p("s", ttyString), p("suffix", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).endsWith(strFlat(args[1]))))
-
-  script.addProc(module, "find", @[p("s", ttyString), p("sub", ttyString),
+  add("contains", @[p("s", ttyString), p("sub", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(strVal(args[0]).contains(strVal(args[1]))))
+  add("startsWith", @[p("s", ttyString), p("prefix", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(strVal(args[0]).startsWith(strVal(args[1]))))
+  add("endsWith", @[p("s", ttyString), p("suffix", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(strVal(args[0]).endsWith(strVal(args[1]))))
+  add("find", @[p("s", ttyString), p("sub", ttyString),
       p("start", ttyInt, initValue(0.int64))], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).find(strFlat(args[1]), args[2].intVal.int).int64))
-
-  script.addProc(module, "count", @[p("s", ttyString), p("sub", ttyString)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).count(strFlat(args[1])).int64))
-
-  script.addProc(module, "toLower", @[p("s", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).toLower()))
-
-  script.addProc(module, "toUpper", @[p("s", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).toUpper()))
-
-  script.addProc(module, "capitalize", @[p("s", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).capitalizeAscii()))
-
-  script.addProc(module, "strip", @[p("s", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).strip()))
-
-  script.addProc(module, "isEmptyOrWhitespace", @[p("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).isEmptyOrWhitespace()))
-
-  script.addProc(module, "repeat", @[p("s", ttyString), p("n", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strutils.repeat(strFlat(args[0]), args[1].intVal.int)))
-
-  script.addProc(module, "replace", @[p("s", ttyString), p("from", ttyString), p("to", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).replace(strFlat(args[1]), strFlat(args[2]))))
-
-  script.addProc(module, "indent", @[p("s", ttyString), p("n", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).indent(args[1].intVal.int)))
-
-  script.addProc(module, "unindent", @[p("s", ttyString), p("n", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).unindent(args[1].intVal.int)))
-
-  script.addProc(module, "align", @[p("s", ttyString), p("width", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).align(args[1].intVal.int)))
-
-  script.addProc(module, "center", @[p("s", ttyString), p("width", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).center(args[1].intVal.int)))
-
-  script.addProc(module, "delete", @[p("s", ttyString), p("first", ttyInt),
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let start = if argc > 2: int(intVal64(args[2])) else: 0
+      newInt(int64(strVal(args[0]).find(strVal(args[1]), start))))
+  add("count", @[p("s", ttyString), p("sub", ttyString)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(int64(strVal(args[0]).count(strVal(args[1])))))
+  add("toLower", @[p("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).toLower()))
+  add("toUpper", @[p("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).toUpper()))
+  add("capitalize", @[p("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).capitalizeAscii()))
+  add("strip", @[p("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).strip()))
+  add("isEmptyOrWhitespace", @[p("s", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(strVal(args[0]).isEmptyOrWhitespace()))
+  add("repeat", @[p("s", ttyString), p("n", ttyInt)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strutils.repeat(strVal(args[0]), int(intVal64(args[1])))))
+  add("replace", @[p("s", ttyString), p("from", ttyString),
+      p("to", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).replace(strVal(args[1]), strVal(args[2]))))
+  add("indent", @[p("s", ttyString), p("n", ttyInt)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).indent(int(intVal64(args[1])))))
+  add("unindent", @[p("s", ttyString), p("n", ttyInt)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).unindent(int(intVal64(args[1])))))
+  add("align", @[p("s", ttyString), p("width", ttyInt)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).align(int(intVal64(args[1])))))
+  add("center", @[p("s", ttyString), p("width", ttyInt)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strVal(args[0]).center(int(intVal64(args[1])))))
+  add("delete", @[p("s", ttyString), p("first", ttyInt),
       p("last", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      var s = strFlat(args[0])
-      s.delete(args[1].intVal.int .. args[2].intVal.int)
-      result = initValue(s))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      var s = strVal(args[0])
+      s.delete(int(intVal64(args[1])) .. int(intVal64(args[2])))
+      newStr(rt, s))
 
-  script.addProc(module, "split", @[p("s", ttyString), p("sep", ttyString)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let parts = strFlat(args[0]).split(strFlat(args[1]))
-      var arr = newJArray()
-      for p in parts:
-        arr.add(newJString(p))
-      result = initValue(arr))
+  add("split", @[p("s", ttyString), p("sep", ttyString)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let parts = strVal(args[0]).split(strVal(args[1]))
+      result = newArr(rt, parts.len)
+      discard pushRoot(rt, result)
+      for part in parts:
+        let pv = newStr(rt, part)
+        discard pushRoot(rt, pv)
+        arrayPush(result, pv)
+        discard popRoot(rt)
+      discard popRoot(rt))
 
-  script.addProc(module, "join", @[p("parts", ttyJson), p("sep", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue("")
-      let sep = strFlat(args[1])
-      let joiner = proc(v: JsonNode): string =
-        case v.kind
-        of JString: v.getStr()
-        of JInt: $v.getInt()
-        of JFloat: $v.getFloat()
-        of JBool: $v.getBool()
-        of JNull: "null"
-        else: ""
-      for i, v in args[0].jsonVal.elems:
-        result = initValue(strFlat(result) & joiner(v))
-        if i < args[0].jsonVal.elems.len - 1:
-          result = initValue(strFlat(result) & sep))
+  proc scalarText(v: Value): string =
+    if isStringVal(v):
+      strVal(v)
+    elif isInt32(v):
+      $asInt32(v)
+    elif isDouble(v):
+      $asDouble(v)
+    elif isBool(v):
+      if asBool(v): "true" else: "false"
+    elif isNull(v) or isUndefined(v):
+      "null"
+    else:
+      ""
 
-  script.addProc(module, "join", @[p("s", ttyArray)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      # joins an array of strings with ", "
-      for vs in args[0].objectVal.fields:
-        assert vs.refVal.typeId == tyString, "join() only works on arrays of strings"
-      result = initvalue("")
-      result = initValue(args[0].objectVal.fields.mapIt(strFlat(it.refVal)).join(", "))
-  )
+  # ttyAny (not ttyJson) so std/json's join wins by exact match when
+  # both modules are imported (identical signatures would be ambiguous).
+  add("join", @[p("parts", ttyAny), p("sep", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let sep = strVal(args[1])
+      var parts: seq[string] = @[]
+      if isArrayVal(args[0]):
+        for i in 0 ..< arrLen(args[0]):
+          parts.add(scalarText(arrElem(args[0], i)))
+      newStr(rt, parts.join(sep)))
 
-  script.addProc(module, "isAlphaAscii", @[p("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      let s = strFlat(args[0])
-      result = initValue(s.len == 1 and s[0].isAlphaAscii()))
+  add("join", @[p("s", ttyArray)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      var parts: seq[string] = @[]
+      if isArrayVal(args[0]):
+        for i in 0 ..< arrLen(args[0]):
+          let e = arrElem(args[0], i)
+          if not isStringVal(e):
+            raise newException(ValueError,
+              "join() only works on arrays of strings")
+          parts.add(strVal(e))
+      newStr(rt, parts.join(", ")))
 
-  script.addProc(module, "isDigit", @[p("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      let s = strFlat(args[0])
-      result = initValue(s.len == 1 and s[0].isDigit()))
+  template charCheck(name: string, pred: untyped) =
+    add(name, @[p("s", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        let s = strVal(args[0])
+        newBool(s.len == 1 and pred(s[0])))
 
-  script.addProc(module, "isAlphaNumeric", @[p("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      let s = strFlat(args[0])
-      result = initValue(s.len == 1 and s[0].isAlphaNumeric()))
+  charCheck("isAlphaAscii", isAlphaAscii)
+  charCheck("isDigit", isDigit)
+  charCheck("isAlphaNumeric", isAlphaNumeric)
+  charCheck("isSpaceAscii", isSpaceAscii)
 
-  script.addProc(module, "isSpaceAscii", @[p("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      let s = strFlat(args[0])
-      result = initValue(s.len == 1 and s[0].isSpaceAscii()))
-
-  script.addProc(module, "parseInt", @[p("s", ttyString)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strutils.parseInt(strFlat(args[0])).int64))
-
-  script.addProc(module, "parseFloat", @[p("s", ttyString)], ttyFloat,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strutils.parseFloat(strFlat(args[0]))))
-
-  script.addProc(module, "parseBool", @[p("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strutils.parseBool(strFlat(args[0]))))
+  add("parseInt", @[p("s", ttyString)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(parseInt(strVal(args[0])).int64))
+  add("parseFloat", @[p("s", ttyString)], ttyFloat,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newFloat(parseFloat(strVal(args[0]))))
+  add("parseBool", @[p("s", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(parseBool(strVal(args[0]))))

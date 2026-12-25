@@ -7,120 +7,106 @@
 
 ## `std/vcard` — vCard 3.0/4.0 parsing and generation for dfkup.
 
+import ../transformers
 import std/[strutils, options]
 import pkg/openparser/vcard
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc asVCard(p: pointer): VCard = cast[VCard](p)
+import ../valuebridge
+import ../vmprocess
 
-proc initVcard*(script: Script, module: Module) =
+proc asVCard(p: VmProcess, rt: Runtime, v: Value): VCard =
+  let c = unwrapForeign[VCard](p, rt, v)
+  if c == nil:
+    raise newException(ValueError, "expected a vCard value")
+  c
 
-  script.addProc(module, "parseVCard", @[paramDef("s", ttyString)], ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseVCard(strFlat(args[0])))
-  )
+proc initVcard*(script: Script, module: Module, p: VmProcess) =
 
-  script.addProc(module, "toVCard", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
-      result = initValue($c)
-  )
 
-  script.addProc(module, "vcardFn", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
-      result = initValue(c.fn)
-  )
+  add("parseVCard", @[paramDef("s", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, parseVCard(strVal(args[0]))))
 
-  script.addProc(module, "vcardVersion", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
-      result = initValue($c.version)
-  )
+  add("toVCard", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, $p.asVCard(rt, args[0])))
 
-  script.addProc(module, "vcardEmails", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
+  add("vcardFn", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, p.asVCard(rt, args[0]).fn))
+
+  add("vcardVersion", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, $p.asVCard(rt, args[0]).version))
+
+  add("vcardEmails", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       var parts: seq[string]
-      for e in c.emails: parts.add(e.value)
-      result = initValue(parts.join(","))
-  )
+      for e in p.asVCard(rt, args[0]).emails: parts.add(e.value)
+      newStr(rt, parts.join(",")))
 
-  script.addProc(module, "vcardTels", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
+  add("vcardTels", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       var parts: seq[string]
-      for t in c.tels: parts.add(t.value)
-      result = initValue(parts.join(","))
-  )
+      for t in p.asVCard(rt, args[0]).tels: parts.add(t.value)
+      newStr(rt, parts.join(",")))
 
-  script.addProc(module, "vcardOrg", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
+  add("vcardOrg", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.asVCard(rt, args[0])
       if c.org.isSome:
-        result = initValue(c.org.get.name)
+        newStr(rt, c.org.get.name)
       else:
-        result = initValue("")
-  )
+        newStr(rt, ""))
 
-  script.addProc(module, "vcardUid", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
+  add("vcardUid", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.asVCard(rt, args[0])
       if c.uid.isSome:
-        result = initValue(c.uid.get)
+        newStr(rt, c.uid.get)
       else:
-        result = initValue("")
-  )
+        newStr(rt, ""))
 
-  script.addProc(module, "vcardBday", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
+  add("vcardBday", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.asVCard(rt, args[0])
       if c.bday.isSome:
-        result = initValue(c.bday.get.value)
+        newStr(rt, c.bday.get.value)
       else:
-        result = initValue("")
-  )
+        newStr(rt, ""))
 
-  script.addProc(module, "vcardNote", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
+  add("vcardNote", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.asVCard(rt, args[0])
       if c.note.isSome:
-        result = initValue(c.note.get)
+        newStr(rt, c.note.get)
       else:
-        result = initValue("")
-  )
+        newStr(rt, ""))
 
-  script.addProc(module, "vcardCategories", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
-      result = initValue(c.categories.join(","))
-  )
+  add("vcardCategories", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, p.asVCard(rt, args[0]).categories.join(",")))
 
-  script.addProc(module, "vcardUrls", @[paramDef("card", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asVCard(args[0].objectVal.foreign.data)
+  add("vcardUrls", @[paramDef("card", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       var parts: seq[string]
-      for u in c.urls: parts.add(u.value)
-      result = initValue(parts.join(","))
-  )
+      for u in p.asVCard(rt, args[0]).urls: parts.add(u.value)
+      newStr(rt, parts.join(",")))
 
-  script.addProc(module, "isVCardDate", @[paramDef("s", ttyString)], ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(isVCardDate(strFlat(args[0])))
-  )
+  add("isVCardDate", @[paramDef("s", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(isVCardDate(strVal(args[0]))))
 
-  script.addProc(module, "isVCardDateTime", @[paramDef("s", ttyString)], ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(isVCardDateTime(strFlat(args[0])))
-  )
+  add("isVCardDateTime", @[paramDef("s", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(isVCardDateTime(strVal(args[0]))))
 
-  script.addProc(module, "escapeVCardText", @[paramDef("s", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(escapeVCardText(strFlat(args[0])))
-  )
+  add("escapeVCardText", @[paramDef("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, escapeVCardText(strVal(args[0]))))
 
-  script.addProc(module, "unescapeVCardText", @[paramDef("s", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(unescapeVCardText(strFlat(args[0])))
-  )
+  add("unescapeVCardText", @[paramDef("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, unescapeVCardText(strVal(args[0]))))

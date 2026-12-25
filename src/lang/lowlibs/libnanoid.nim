@@ -6,31 +6,42 @@
 #          https://github.com/dfkup/dfkup
 
 import pkg/openparser/nanoid
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 type
   NanoIdBindError* = object of ValueError
 
-proc initNanoId*(script: Script, module: Module) =
+proc initNanoId*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
-  script.addProc(module, "nanoidAlphabet", @[], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(urlAlphabet))
 
-  script.addProc(module, "nanoid", @[
-      paramDef("size", ttyInt, initValue(defaultSize))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(nanoid(args[0].intVal.int)))
+  add("nanoidAlphabet", @[], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, urlAlphabet))
 
-  script.addProc(module, "nanoidNonSecure", @[
-      paramDef("size", ttyInt, initValue(defaultSize))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(nanoidNonSecure(args[0].intVal.int)))
+  add("nanoid", @[
+      paramDef("size", ttyInt, initValue(int64(defaultSize)))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let size = if argc > 0: int(intVal64(args[0]))
+        else: defaultSize
+      newStr(rt, nanoid(size)))
 
-  script.addProc(module, "nanoidCustom", @[
+  add("nanoidNonSecure", @[
+      paramDef("size", ttyInt, initValue(int64(defaultSize)))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let size = if argc > 0: int(intVal64(args[0]))
+        else: defaultSize
+      newStr(rt, nanoidNonSecure(size)))
+
+  add("nanoidCustom", @[
       paramDef("alphabet", ttyString),
-      paramDef("size", ttyInt, initValue(defaultSize))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(customAlphabet(strFlat(args[0]),
-        args[1].intVal.int)))
+      paramDef("size", ttyInt, initValue(int64(defaultSize)))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let size = if argc > 1: int(intVal64(args[1]))
+        else: defaultSize
+      newStr(rt, customAlphabet(strVal(args[0]), size)))

@@ -15,31 +15,33 @@
 ##   advances while this process runs, so it excludes time the OS
 ##   scheduled away (useful next to wall time to spot contention).
 import std/[monotimes, times]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initBench*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "monoNanos", @[], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getMonoTime().ticks)
-  )
+proc initBench*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
-  script.addProc(module, "cpuTime", @[], ttyFloat,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(cpuTime())
-  )
 
-  script.addProc(module, "elapsedMillis", @[
+  add("monoNanos", @[], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(getMonoTime().ticks))
+
+  add("cpuTime", @[], ttyFloat,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newFloat(cpuTime()))
+
+  add("elapsedMillis", @[
       paramDef("startNs", ttyInt), paramDef("endNs", ttyInt)], ttyFloat,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(
-        (args[1].intVal - args[0].intVal).float64 / 1_000_000.0)
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newFloat(
+        (intVal64(args[1]) - intVal64(args[0])).float64 / 1_000_000.0))
 
-  script.addProc(module, "elapsedSeconds", @[
+  add("elapsedSeconds", @[
       paramDef("startNs", ttyInt), paramDef("endNs", ttyInt)], ttyFloat,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(
-        (args[1].intVal - args[0].intVal).float64 / 1_000_000_000.0)
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newFloat(
+        (intVal64(args[1]) - intVal64(args[0])).float64 / 1_000_000_000.0))

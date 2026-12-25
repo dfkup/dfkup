@@ -1,27 +1,30 @@
+import ../transformers
 import std/[json, asyncdispatch, uri]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
 import pkg/chopchop/[types, browser, page, element, context, locator]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc objField(obj: Object, key: string): Value =
-  for i, k in obj.keys:
-    if k == key:
-      return obj.fields[i].toValue
+import ../valuebridge
+import ../vmprocess
 
-proc objFieldBool(obj: Object, key: string, default: bool): bool =
-  let v = obj.objField(key)
-  if v == nil or v.typeId != tyBool: default
-  else: v.boolVal
+proc objField(rt: Runtime, obj: Value, key: string): Value =
+  let (v, found) = objGetOwn(rt, obj, key)
+  if found: v else: emptyValue()
 
-proc objFieldInt(obj: Object, key: string, default: int): int =
-  let v = obj.objField(key)
-  if v == nil or v.typeId != tyInt: default
-  else: v.intVal.int
+proc objFieldBool(rt: Runtime, obj: Value, key: string, default: bool): bool =
+  let v = objField(rt, obj, key)
+  if isEmpty(v) or not isBool(v): default
+  else: boolValB(v)
 
-proc objFieldStr(obj: Object, key: string, default: string): string =
-  let v = obj.objField(key)
-  if v == nil or v.typeId != tyString: default
-  else: strFlat(v)
+proc objFieldInt(rt: Runtime, obj: Value, key: string, default: int): int =
+  let v = objField(rt, obj, key)
+  if isEmpty(v) or not isNumberVal(v): default
+  else: int(intVal64(v))
+
+proc objFieldStr(rt: Runtime, obj: Value, key: string, default: string): string =
+  let v = objField(rt, obj, key)
+  if isEmpty(v) or not isStringVal(v): default
+  else: strVal(v)
 
 # Every browser this process launched, so a script that never reaches its own
 # `close(browser)` still tears Chrome down.
@@ -59,571 +62,517 @@ proc trackBrowser(b: Browser): Browser {.discardable.} =
   liveBrowsers.add(b)
   b
 
-proc foreignHandle[T](args: StackView, idx: int, default: T = nil): T =
+proc foreignHandle[T](p: VmProcess, rt: Runtime, args: StackView,
+    idx: int, default: T = nil): T =
   ## Read a foreign `T` handle out of `args`, or `default` if there isn't one.
   ##
   ## A handle can legitimately be missing: `querySelector` yields `nil` when the
   ## selector matches nothing, and dfkup hands that back as a nil value whose
-  ## `foreign.data` is nil. Casting that and calling through it dereferenced nil
+  ## payload is nil. Casting that and calling through it dereferenced nil
   ## inside chopchop and took the process down, so every accessor checks first.
   let v = args[idx]
-  if v.typeId == tyPointer and v.objectVal.foreign.data != nil:
-    result = cast[T](v.objectVal.foreign.data)
+  if isObjectVal(v):
+    result = unwrapForeign[T](p, rt, v)
+    if result == nil:
+      result = default
   else:
     result = default
 
-proc initBrowser*(script: Script, module: Module) =
-  discard module.genPtr(tyPointer, "Browser")
-  discard module.genPtr(tyPointer, "BrowserPage")
-  discard module.genPtr(tyPointer, "BrowserCtx")
-  discard module.genPtr(tyPointer, "BrowserElement")
-  discard module.genPtr(tyPointer, "BrowserLocator")
+proc initBrowser*(script: Script, module: Module, p: VmProcess) =
+  block:
+    let sysMod = module.systemModule()
+    let ptrTarget = if sysMod != nil: sysMod.sym("pointer") else: nil
+    discard newPointerType(module, "Browser", ptrTarget)
+    discard newPointerType(module, "BrowserPage", ptrTarget)
+    discard newPointerType(module, "BrowserCtx", ptrTarget)
+    discard newPointerType(module, "BrowserElement", ptrTarget)
+    discard newPointerType(module, "BrowserLocator", ptrTarget)
 
   #
   # Browser management
   #
-  script.addProc(module, "launchBrowser",
+  add("launchBrowser",
     returnTy = ttyPointer,
     returnTySym = module.sym"Browser",
-    impl = proc (args: StackView, argc: int): Value =
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
       let opts = defaultLaunchOptions()
       let b = trackBrowser(waitFor launchBrowser(opts))
-      GC_ref(b)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](b),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Browser](data))))
+      result = p.wrapForeign(rt, b)
     )
 
-  script.addProc(module, "launchBrowser",
+  add("launchBrowser",
     params = @[paramDef("options", ttyObject)],
     returnTy = ttyPointer,
     returnTySym = module.sym"Browser",
-    impl = proc (args: StackView, argc: int): Value =
-      let o = args[0].objectVal
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let o = args[0]
       let opts = LaunchOptions(
-        headless: o.objFieldBool("headless", true),
-        portNo: o.objFieldInt("port", 0)
+        headless: objFieldBool(rt, o, "headless", true),
+        portNo: objFieldInt(rt, o, "port", 0)
       )
       let b = trackBrowser(waitFor launchBrowser(opts))
-      GC_ref(b)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](b),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Browser](data))))
+      result = p.wrapForeign(rt, b)
     )
 
-  script.addProc(module, "close",
+  add("close",
     params = @[paramDef("browser", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let b = foreignHandle[Browser](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let b = foreignHandle[Browser](p, rt, args, 0)
       if b == nil: return
       closeBrowser(b))
 
   #
   # Page management
   #
-  script.addProc(module, "newPage",
+  add("newPage",
     params = @[paramDef("browser", ttyPointer)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserPage",
-    impl = proc (args: StackView, argc: int): Value =
-      let b = foreignHandle[Browser](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let b = foreignHandle[Browser](p, rt, args, 0)
       if b == nil: return
-      let p = waitFor b.newPage()
-      GC_ref(p)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](p),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Page](data))))
+      let pg = waitFor b.newPage()
+      result = p.wrapForeign(rt, pg)
     )
 
-  script.addProc(module, "goto",
+  add("goto",
     params = @[paramDef("page", ttyPointer), paramDef("url", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      waitFor p.goto(strFlat(args[1])))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      waitFor pg.goto(strVal(args[1])))
 
-  script.addProc(module, "getTitle",
+  add("getTitle",
     params = @[paramDef("page", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return initValue("")
-      result = initValue(waitFor p.title()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return initValue("")
+      result = initValue(waitFor pg.title()))
 
-  script.addProc(module, "getUrl",
+  add("getUrl",
     params = @[paramDef("page", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return initValue("")
-      result = initValue(waitFor p.url()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return initValue("")
+      result = initValue(waitFor pg.url()))
 
-  script.addProc(module, "getContent",
+  add("getContent",
     params = @[paramDef("page", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return initValue("")
-      result = initValue(waitFor p.content()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return initValue("")
+      result = initValue(waitFor pg.content()))
 
-  script.addProc(module, "getScreenshot",
+  add("getScreenshot",
     params = @[paramDef("page", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return initValue("")
-      result = initValue(waitFor p.screenshot()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return initValue("")
+      result = initValue(waitFor pg.screenshot()))
 
-  script.addProc(module, "evaluate",
+  add("evaluate",
     params = @[paramDef("page", ttyPointer), paramDef("js", ttyString)],
     returnTy = ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return initValue("")
-      result = initValue(waitFor p.evaluate(strFlat(args[1]))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return initValue("")
+      result = jsonToValue(rt, waitFor pg.evaluate(strVal(args[1]))))
 
-  script.addProc(module, "setViewport",
+  add("setViewport",
     params = @[paramDef("page", ttyPointer), paramDef("width", ttyInt), paramDef("height", ttyInt)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      waitFor p.setViewport(args[1].intVal.int, args[2].intVal.int))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      waitFor pg.setViewport(intVal64(args[1]).int, intVal64(args[2]).int))
 
-  script.addProc(module, "addInitScript",
+  add("addInitScript",
     params = @[paramDef("page", ttyPointer), paramDef("script", ttyString)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return initValue("")
-      result = initValue(waitFor p.addInitScript(strFlat(args[1]))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return initValue("")
+      result = initValue(waitFor pg.addInitScript(strVal(args[1]))))
 
   #
   # DOM querying
   #
-  script.addProc(module, "querySelector",
+  add("querySelector",
     params = @[paramDef("page", ttyPointer), paramDef("selector", ttyString)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserElement",
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      let el = waitFor p.querySelector(strFlat(args[1]))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      let el = waitFor pg.querySelector(strVal(args[1]))
       if el != nil:
-        GC_ref(el)
-        result = Value(typeId: tyPointer)
-        result.objectVal = Object(isForeign: true,
-          foreign: ForeignData(data: cast[pointer](el),
-            destructor: proc (data: pointer) {.nimcall.} =
-              GC_unref(cast[ElementHandle](data))))
+        result = p.wrapForeign(rt, el)
       else:
-        result = Value(typeId: tyNil))
+        result = nullValue())
 
-  script.addProc(module, "waitForSelector",
+  add("waitForSelector",
     params = @[paramDef("page", ttyPointer), paramDef("selector", ttyString)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserElement",
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      let el = waitFor p.waitForSelector(strFlat(args[1]))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      let el = waitFor pg.waitForSelector(strVal(args[1]))
       if el != nil:
-        GC_ref(el)
-        result = Value(typeId: tyPointer)
-        result.objectVal = Object(isForeign: true,
-          foreign: ForeignData(data: cast[pointer](el),
-            destructor: proc (data: pointer) {.nimcall.} =
-              GC_unref(cast[ElementHandle](data))))
+        result = p.wrapForeign(rt, el)
       else:
-        result = Value(typeId: tyNil))
+        result = nullValue())
 
   #
   # Cookies
   #
-  script.addProc(module, "getCookies",
+  add("getCookies",
     params = @[paramDef("page", ttyPointer)],
     returnTy = ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      let cs = waitFor p.cookies()
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      let cs = waitFor pg.cookies()
       var arr = newJArray()
       for c in cs:
         arr.add(%*{"name": c.name, "value": c.value,
                     "domain": c.domain, "path": c.path,
                     "httpOnly": c.httpOnly, "secure": c.secure})
-      result = initValue(arr))
+      result = jsonToValue(rt, arr))
 
-  script.addProc(module, "setCookie",
+  add("setCookie",
     params = @[paramDef("page", ttyPointer), paramDef("cookie", ttyObject)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      let o = args[1].objectVal
-      var domain = o.objFieldStr("domain", "")
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      let o = args[1]
+      var domain = objFieldStr(rt, o, "domain", "")
       if domain.len == 0:
-        let pageUrl = waitFor p.url()
+        let pageUrl = waitFor pg.url()
         if pageUrl.len > 0:
           domain = parseUri(pageUrl).hostname
       let c = Cookie(
-        name: o.objFieldStr("name", ""),
-        value: o.objFieldStr("value", ""),
+        name: objFieldStr(rt, o, "name", ""),
+        value: objFieldStr(rt, o, "value", ""),
         domain: domain,
-        path: o.objFieldStr("path", "/"),
-        httpOnly: o.objFieldBool("httpOnly", false),
-        secure: o.objFieldBool("secure", false)
+        path: objFieldStr(rt, o, "path", "/"),
+        httpOnly: objFieldBool(rt, o, "httpOnly", false),
+        secure: objFieldBool(rt, o, "secure", false)
       )
-      waitFor p.setCookie(c))
+      waitFor pg.setCookie(c))
 
-  script.addProc(module, "deleteCookie",
+  add("deleteCookie",
     params = @[paramDef("page", ttyPointer), paramDef("name", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      waitFor p.deleteCookie(strFlat(args[1])))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      waitFor pg.deleteCookie(strVal(args[1])))
 
-  script.addProc(module, "clearCookies",
+  add("clearCookies",
     params = @[paramDef("page", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      waitFor p.clearCookies())
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      waitFor pg.clearCookies())
 
   #
   # Storage
   #
-  script.addProc(module, "getLocalStorage",
+  add("getLocalStorage",
     params = @[paramDef("page", ttyPointer), paramDef("key", ttyString)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return initValue("")
-      result = initValue(waitFor p.localStorage(strFlat(args[1]))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return initValue("")
+      result = initValue(waitFor pg.localStorage(strVal(args[1]))))
 
-  script.addProc(module, "setLocalStorage",
+  add("setLocalStorage",
     params = @[paramDef("page", ttyPointer), paramDef("key", ttyString), paramDef("value", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      waitFor p.setLocalStorage(strFlat(args[1]), strFlat(args[2])))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      waitFor pg.setLocalStorage(strVal(args[1]), strVal(args[2])))
 
   #
   # ElementHandle actions
   #
-  script.addProc(module, "click",
+  add("click",
     params = @[paramDef("el", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
       waitFor el.click())
 
-  script.addProc(module, "dblclick",
+  add("dblclick",
     params = @[paramDef("el", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
       waitFor el.dblclick())
 
-  script.addProc(module, "hover",
+  add("hover",
     params = @[paramDef("el", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
       waitFor el.hover())
 
-  script.addProc(module, "typeText",
+  add("typeText",
     params = @[paramDef("el", ttyPointer), paramDef("text", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
-      waitFor el.typeText(strFlat(args[1])))
+      waitFor el.typeText(strVal(args[1])))
 
-  script.addProc(module, "press",
+  add("press",
     params = @[paramDef("el", ttyPointer), paramDef("key", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
-      waitFor el.press(strFlat(args[1])))
+      waitFor el.press(strVal(args[1])))
 
-  script.addProc(module, "getInnerText",
+  add("getInnerText",
     params = @[paramDef("el", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return initValue("")
       result = initValue(waitFor el.innerText()))
 
-  script.addProc(module, "getInnerHTML",
+  add("getInnerHTML",
     params = @[paramDef("el", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return initValue("")
       result = initValue(waitFor el.innerHTML()))
 
-  script.addProc(module, "getAttribute",
+  add("getAttribute",
     params = @[paramDef("el", ttyPointer), paramDef("name", ttyString)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return initValue("")
-      result = initValue(waitFor el.getAttribute(strFlat(args[1]))))
+      result = initValue(waitFor el.getAttribute(strVal(args[1]))))
 
-  script.addProc(module, "isVisible",
+  add("isVisible",
     params = @[paramDef("el", ttyPointer)],
     returnTy = ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return initValue(false)
       result = initValue(waitFor el.isVisible()))
 
-  script.addProc(module, "selectByValue",
+  add("selectByValue",
     params = @[paramDef("el", ttyPointer), paramDef("value", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
-      waitFor el.selectByValue(strFlat(args[1])))
+      waitFor el.selectByValue(strVal(args[1])))
 
-  script.addProc(module, "selectByLabel",
+  add("selectByLabel",
     params = @[paramDef("el", ttyPointer), paramDef("label", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
-      waitFor el.selectByLabel(strFlat(args[1])))
+      waitFor el.selectByLabel(strVal(args[1])))
 
-  script.addProc(module, "selectByIndex",
+  add("selectByIndex",
     params = @[paramDef("el", ttyPointer), paramDef("index", ttyInt)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let el = foreignHandle[ElementHandle](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let el = foreignHandle[ElementHandle](p, rt, args, 0)
       if el == nil: return
-      waitFor el.selectByIndex(args[1].intVal.int))
+      waitFor el.selectByIndex(intVal64(args[1]).int))
 
   #
   # Locator API
   #
-  script.addProc(module, "locator",
+  add("locator",
     params = @[paramDef("page", ttyPointer), paramDef("selector", ttyString)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserLocator",
-    impl = proc (args: StackView, argc: int): Value =
-      let p = foreignHandle[Page](args, 0)
-      if p == nil: return
-      let loc = p.locator(strFlat(args[1]))
-      GC_ref(loc)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](loc),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Locator](data))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pg = foreignHandle[Page](p, rt, args, 0)
+      if pg == nil: return
+      let loc = pg.locator(strVal(args[1]))
+      result = p.wrapForeign(rt, loc)
     )
 
-  script.addProc(module, "locatorFilter",
+  add("locatorFilter",
     params = @[paramDef("loc", ttyPointer), paramDef("text", ttyString)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserLocator",
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
-      let nloc = loc.filter(strFlat(args[1]))
-      GC_ref(nloc)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](nloc),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Locator](data))))
+      let nloc = loc.filter(strVal(args[1]))
+      result = p.wrapForeign(rt, nloc)
     )
 
-  script.addProc(module, "locatorFirst",
+  add("locatorFirst",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserLocator",
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
       let nloc = loc.first()
-      GC_ref(nloc)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](nloc),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Locator](data))))
+      result = p.wrapForeign(rt, nloc)
     )
 
-  script.addProc(module, "locatorLast",
+  add("locatorLast",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserLocator",
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
       let nloc = loc.last()
-      GC_ref(nloc)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](nloc),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Locator](data))))
+      result = p.wrapForeign(rt, nloc)
     )
 
-  script.addProc(module, "locatorNth",
+  add("locatorNth",
     params = @[paramDef("loc", ttyPointer), paramDef("index", ttyInt)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserLocator",
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
-      let nloc = loc.nth(args[1].intVal.int)
-      GC_ref(nloc)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](nloc),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Locator](data))))
+      let nloc = loc.nth(intVal64(args[1]).int)
+      result = p.wrapForeign(rt, nloc)
     )
 
   #
   # Locator actions
   #
-  script.addProc(module, "locatorClick",
+  add("locatorClick",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
       waitFor loc.click())
 
-  script.addProc(module, "locatorHover",
+  add("locatorHover",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
       waitFor loc.hover())
 
-  script.addProc(module, "locatorTypeText",
+  add("locatorTypeText",
     params = @[paramDef("loc", ttyPointer), paramDef("text", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
-      waitFor loc.typeText(strFlat(args[1])))
+      waitFor loc.typeText(strVal(args[1])))
 
-  script.addProc(module, "locatorPress",
+  add("locatorPress",
     params = @[paramDef("loc", ttyPointer), paramDef("key", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
-      waitFor loc.press(strFlat(args[1])))
+      waitFor loc.press(strVal(args[1])))
 
-  script.addProc(module, "locatorFill",
+  add("locatorFill",
     params = @[paramDef("loc", ttyPointer), paramDef("text", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
-      waitFor loc.fill(strFlat(args[1])))
+      waitFor loc.fill(strVal(args[1])))
 
-  script.addProc(module, "getLocatorInnerText",
+  add("getLocatorInnerText",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return initValue("")
       result = initValue(waitFor loc.innerText()))
 
-  script.addProc(module, "getLocatorInnerHTML",
+  add("getLocatorInnerHTML",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return initValue("")
       result = initValue(waitFor loc.innerHTML()))
 
-  script.addProc(module, "locatorGetAttribute",
+  add("locatorGetAttribute",
     params = @[paramDef("loc", ttyPointer), paramDef("name", ttyString)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return initValue("")
-      result = initValue(waitFor loc.getAttribute(strFlat(args[1]))))
+      result = initValue(waitFor loc.getAttribute(strVal(args[1]))))
 
-  script.addProc(module, "getLocatorCount",
+  add("getLocatorCount",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return
       let cnt = waitFor loc.count()
       result = initValue(cnt.int64))
 
-  script.addProc(module, "locatorIsVisible",
+  add("locatorIsVisible",
     params = @[paramDef("loc", ttyPointer)],
     returnTy = ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      let loc = foreignHandle[Locator](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let loc = foreignHandle[Locator](p, rt, args, 0)
       if loc == nil: return initValue(false)
       result = initValue(waitFor loc.isVisible()))
 
   #
   # BrowserContext
   #
-  script.addProc(module, "newContext",
+  add("newContext",
     params = @[paramDef("browser", ttyPointer)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserCtx",
-    impl = proc (args: StackView, argc: int): Value =
-      let b = foreignHandle[Browser](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let b = foreignHandle[Browser](p, rt, args, 0)
       if b == nil: return
       let ctx = waitFor b.newContext()
-      GC_ref(ctx)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](ctx),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[BrowserContext](data))))
+      result = p.wrapForeign(rt, ctx)
     )
 
-  script.addProc(module, "contextNewPage",
+  add("contextNewPage",
     params = @[paramDef("ctx", ttyPointer)],
     returnTy = ttyPointer,
     returnTySym = module.sym"BrowserPage",
-    impl = proc (args: StackView, argc: int): Value =
-      let ctx = foreignHandle[BrowserContext](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let ctx = foreignHandle[BrowserContext](p, rt, args, 0)
       if ctx == nil: return
-      let p = waitFor ctx.newPage()
-      GC_ref(p)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](p),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[Page](data))))
+      let pg = waitFor ctx.newPage()
+      result = p.wrapForeign(rt, pg)
     )
 
-  script.addProc(module, "contextClose",
+  add("contextClose",
     params = @[paramDef("ctx", ttyPointer)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let ctx = foreignHandle[BrowserContext](args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let ctx = foreignHandle[BrowserContext](p, rt, args, 0)
       if ctx == nil: return
       waitFor ctx.close())

@@ -5,12 +5,16 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[strutils]
 import pkg/twofa
 import pkg/twofa/[otp, base32]
 import pkg/nimcypher/utils as cryptoUtils
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 type
   TotpBox = ref object
@@ -18,21 +22,23 @@ type
   HotpBox = ref object
     hotp: HOTP
 
-proc wrapTotp(t: sink TOTP): Value =
-  let box = TotpBox(totp: ensureMove(t))
-  result = initValue(tyPointer, box)
-  result.objectVal.foreign.tag = "TOTP"
+proc wrapTotp(p: VmProcess, rt: Runtime, t: sink TOTP): Value =
+  p.wrapForeign(rt, TotpBox(totp: ensureMove(t)))
 
-proc wrapHotp(h: sink HOTP): Value =
-  let box = HotpBox(hotp: ensureMove(h))
-  result = initValue(tyPointer, box)
-  result.objectVal.foreign.tag = "HOTP"
+proc wrapHotp(p: VmProcess, rt: Runtime, h: sink HOTP): Value =
+  p.wrapForeign(rt, HotpBox(hotp: ensureMove(h)))
 
-proc getTotp(v: Value): var TOTP =
-  cast[TotpBox](v.objectVal.foreign.data).totp
+proc getTotp(p: VmProcess, rt: Runtime, v: Value): var TOTP =
+  let box = unwrapForeign[TotpBox](p, rt, v)
+  if box == nil:
+    raise newException(ValueError, "expected a TOTP value")
+  box.totp
 
-proc getHotp(v: Value): var HOTP =
-  cast[HotpBox](v.objectVal.foreign.data).hotp
+proc getHotp(p: VmProcess, rt: Runtime, v: Value): var HOTP =
+  let box = unwrapForeign[HotpBox](p, rt, v)
+  if box == nil:
+    raise newException(ValueError, "expected a HOTP value")
+  box.hotp
 
 proc parseAlgo(s: string): OTPAlgorithm =
   case s.toUpperAscii()
@@ -44,112 +50,113 @@ proc padCode(code: int, digits: int): string =
   while result.len < digits:
     result = "0" & result
 
-proc initTwofa*(script: Script, module: Module) =
+proc initTwofa*(script: Script, module: Module, p: VmProcess) =
 
-  script.addProc(module, "genSecret", @[
+
+  add("genSecret", @[
       paramDef("nbytes", ttyInt, initValue(20'i64))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      var raw = newStringOfCap(args[0].intVal.int)
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      var raw = newStringOfCap(intVal64(args[0]).int)
       var produced = 0
-      while produced < args[0].intVal.int:
+      while produced < intVal64(args[0]).int:
         let rnd = cryptoUtils.randomBytes[32]()
         for b in rnd:
-          if produced >= args[0].intVal.int: break
+          if produced >= intVal64(args[0]).int: break
           raw.add(char(b))
           inc produced
-      result = initValue(base32.encode(raw, false).toUpperAscii()))
+      result = newStr(rt, base32.encode(raw, false).toUpperAscii()))
 
-  script.addProc(module, "newTotp", @[paramDef("secret", ttyString),
-      paramDef("issuer", ttyString, initValue("")),
-      paramDef("account", ttyString, initValue("")),
+  add("newTotp", @[paramDef("secret", ttyString),
+      paramDef("issuer", ttyString, newStr(p.session.rt, "")),
+      paramDef("account", ttyString, newStr(p.session.rt, "")),
       paramDef("digits", ttyInt, initValue(6'i64)),
       paramDef("interval", ttyInt, initValue(30'i64)),
-      paramDef("algo", ttyString, initValue("SHA1"))], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapTotp(initTotp(strFlat(args[0]),
-        digits = args[3].intVal.int.OTPDigits,
-        interval = args[4].intVal.int,
-        algorithm = parseAlgo(strFlat(args[5])),
-        issuer = strFlat(args[1]),
-        accountName = strFlat(args[2]))))
+      paramDef("algo", ttyString, newStr(p.session.rt, "SHA1"))], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = p.wrapTotp(rt, initTotp(strVal(args[0]),
+        digits = intVal64(args[3]).int.OTPDigits,
+        interval = intVal64(args[4]).int,
+        algorithm = parseAlgo(strVal(args[5])),
+        issuer = strVal(args[1]),
+        accountName = strVal(args[2]))))
 
-  script.addProc(module, "totpNow", @[paramDef("h", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(padCode(getTotp(args[0]).now(), getTotp(args[0]).digits.int)))
+  add("totpNow", @[paramDef("h", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, padCode(p.getTotp(rt, args[0]).now(), p.getTotp(rt, args[0]).digits.int)))
 
-  script.addProc(module, "totpAt", @[paramDef("h", ttyPointer),
+  add("totpAt", @[paramDef("h", ttyPointer),
       paramDef("timestamp", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(padCode(getTotp(args[0]).at(args[1].intVal.int),
-        getTotp(args[0]).digits.int)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, padCode(p.getTotp(rt, args[0]).at(intVal64(args[1]).int),
+        p.getTotp(rt, args[0]).digits.int)))
 
-  script.addProc(module, "totpVerify", @[paramDef("h", ttyPointer),
+  add("totpVerify", @[paramDef("h", ttyPointer),
       paramDef("code", ttyString),
       paramDef("timestamp", ttyInt, initValue(0'i64)),
       paramDef("window", ttyInt, initValue(1'i64))], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getTotp(args[0]).verify(parseInt(strFlat(args[1])),
-        args[2].intVal.int, args[3].intVal.int)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newBool(p.getTotp(rt, args[0]).verify(parseInt(strVal(args[1])),
+        intVal64(args[2]).int, intVal64(args[3]).int)))
 
-  script.addProc(module, "totpUri", @[paramDef("h", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getTotp(args[0]).provisioningUri()))
+  add("totpUri", @[paramDef("h", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $p.getTotp(rt, args[0]).provisioningUri()))
 
-  script.addProc(module, "totpQrSvg", @[paramDef("h", ttyPointer),
+  add("totpQrSvg", @[paramDef("h", ttyPointer),
       paramDef("scale", ttyInt, initValue(8'i64)),
       paramDef("border", ttyInt, initValue(4'i64))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      let uri: AuthURI = getTotp(args[0]).provisioningUri()
-      result = initValue(uri.getQr(scale = args[1].intVal.int,
-        border = args[2].intVal.int)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let uri: AuthURI = p.getTotp(rt, args[0]).provisioningUri()
+      result = newStr(rt, uri.getQr(scale = intVal64(args[1]).int,
+        border = intVal64(args[2]).int)))
 
-  script.addProc(module, "newHotp", @[paramDef("secret", ttyString),
+  add("newHotp", @[paramDef("secret", ttyString),
       paramDef("counter", ttyInt, initValue(0'i64)),
-      paramDef("issuer", ttyString, initValue("")),
-      paramDef("account", ttyString, initValue("")),
+      paramDef("issuer", ttyString, newStr(p.session.rt, "")),
+      paramDef("account", ttyString, newStr(p.session.rt, "")),
       paramDef("digits", ttyInt, initValue(6'i64)),
-      paramDef("algo", ttyString, initValue("SHA1"))], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapHotp(initHotp(strFlat(args[0]),
-        digits = args[4].intVal.int.OTPDigits,
-        algorithm = parseAlgo(strFlat(args[5])),
-        issuer = strFlat(args[2]),
-        accountName = strFlat(args[3]),
-        counter = args[1].intVal.int)))
+      paramDef("algo", ttyString, newStr(p.session.rt, "SHA1"))], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = p.wrapHotp(rt, initHotp(strVal(args[0]),
+        digits = intVal64(args[4]).int.OTPDigits,
+        algorithm = parseAlgo(strVal(args[5])),
+        issuer = strVal(args[2]),
+        accountName = strVal(args[3]),
+        counter = intVal64(args[1]).int)))
 
-  script.addProc(module, "hotpAt", @[paramDef("h", ttyPointer),
+  add("hotpAt", @[paramDef("h", ttyPointer),
       paramDef("counter", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(padCode(getHotp(args[0]).at(args[1].intVal.int),
-        getHotp(args[0]).digits.int)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, padCode(p.getHotp(rt, args[0]).at(intVal64(args[1]).int),
+        p.getHotp(rt, args[0]).digits.int)))
 
-  script.addProc(module, "hotpNext", @[paramDef("h", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      let d = getHotp(args[0]).digits.int
-      result = initValue(padCode(getHotp(args[0]).next(), d)))
+  add("hotpNext", @[paramDef("h", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let d = p.getHotp(rt, args[0]).digits.int
+      result = newStr(rt, padCode(p.getHotp(rt, args[0]).next(), d)))
 
-  script.addProc(module, "hotpVerify", @[paramDef("h", ttyPointer),
+  add("hotpVerify", @[paramDef("h", ttyPointer),
       paramDef("code", ttyString),
       paramDef("counter", ttyInt, initValue(0'i64))], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getHotp(args[0]).verify(parseInt(strFlat(args[1])),
-        args[2].intVal.int)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newBool(p.getHotp(rt, args[0]).verify(parseInt(strVal(args[1])),
+        intVal64(args[2]).int)))
 
-  script.addProc(module, "hotpUri", @[paramDef("h", ttyPointer),
+  add("hotpUri", @[paramDef("h", ttyPointer),
       paramDef("counter", ttyInt, initValue(0'i64))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getHotp(args[0]).provisioningUri(args[1].intVal.int)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $p.getHotp(rt, args[0]).provisioningUri(intVal64(args[1]).int)))
 
-  script.addProc(module, "genTotpUri", @[paramDef("secret", ttyString),
+  add("genTotpUri", @[paramDef("secret", ttyString),
       paramDef("label", ttyString),
-      paramDef("issuer", ttyString, initValue(""))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(genTotpUri(strFlat(args[0]), strFlat(args[1]),
-        strFlat(args[2]))))
+      paramDef("issuer", ttyString, newStr(p.session.rt, ""))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, genTotpUri(strVal(args[0]), strVal(args[1]),
+        strVal(args[2]))))
 
-  script.addProc(module, "genHotpUri", @[paramDef("secret", ttyString),
+  add("genHotpUri", @[paramDef("secret", ttyString),
       paramDef("label", ttyString),
-      paramDef("issuer", ttyString, initValue(""))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(genHotpUri(strFlat(args[0]), strFlat(args[1]),
-        strFlat(args[2]))))
+      paramDef("issuer", ttyString, newStr(p.session.rt, ""))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, genHotpUri(strVal(args[0]), strVal(args[1]),
+        strVal(args[2]))))

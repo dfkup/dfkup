@@ -7,110 +7,106 @@
 
 ## `std/path` — URL/path parsing for dfkup.
 
+import ../transformers
 import std/[strutils, options]
 import pkg/openparser/path
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc getPath(p: pointer): Path = cast[ptr Path](p)[]
+import ../valuebridge
+import ../vmprocess
 
-proc initPath*(script: Script, module: Module) =
+type PathBox = ref object
+  p: ref Path
 
-  script.addProc(module, "parsePath", @[paramDef("s", ttyString)], ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = parsePath(strFlat(args[0]))
+proc getPath(p: VmProcess, rt: Runtime, v: Value): Path =
+  let box = unwrapForeign[PathBox](p, rt, v)
+  if box == nil:
+    raise newException(ValueError, "expected a path value")
+  box.p[]
+
+proc initPath*(script: Script, module: Module, p: VmProcess) =
+
+
+  add("parsePath", @[paramDef("s", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = parsePath(strVal(args[0]))
       let r = new Path
       r[] = pp
-      result = initValue(tyPointer, r)
-  )
+      p.wrapForeign(rt, PathBox(p: r)))
 
-  script.addProc(module, "pathToString", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
-      result = initValue($pp)
-  )
+  add("pathToString", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, $p.getPath(rt, args[0])))
 
-  script.addProc(module, "pathKind", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
-      result = initValue($pp.kind)
-  )
+  add("pathKind", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, $p.getPath(rt, args[0]).kind))
 
-  script.addProc(module, "pathIsAbsolute", @[paramDef("p", ttyPointer)], ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
-      result = initValue(pp.isAbsolute)
-  )
+  add("pathIsAbsolute", @[paramDef("p", ttyPointer)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(p.getPath(rt, args[0]).isAbsolute))
 
-  script.addProc(module, "pathSegments", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
+  add("pathSegments", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = p.getPath(rt, args[0])
       if pp.isLocal:
-        result = initValue(pp.segments.join("/"))
+        newStr(rt, pp.segments.join("/"))
       else:
-        result = initValue(pp.pathSegments.join("/"))
-  )
+        newStr(rt, pp.pathSegments.join("/")))
 
-  script.addProc(module, "pathHost", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
+  add("pathHost", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = p.getPath(rt, args[0])
       if pp.isLocal:
-        result = initValue("")
+        newStr(rt, "")
       else:
-        result = initValue(pp.host)
-  )
+        newStr(rt, pp.host))
 
-  script.addProc(module, "pathPort", @[paramDef("p", ttyPointer)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
+  add("pathPort", @[paramDef("p", ttyPointer)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = p.getPath(rt, args[0])
       if pp.isLocal or pp.port.isNone:
-        result = initValue(0'i64)
+        newInt(0'i64)
       else:
-        result = initValue(int64(pp.port.get))
-  )
+        newInt(int64(pp.port.get)))
 
-  script.addProc(module, "pathQuery", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
+  add("pathQuery", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = p.getPath(rt, args[0])
       if pp.isLocal:
-        result = initValue("")
+        newStr(rt, "")
       else:
         var parts: seq[string]
         for q in pp.query: parts.add(q.key & "=" & q.value)
-        result = initValue(parts.join("&"))
-  )
+        newStr(rt, parts.join("&")))
 
-  script.addProc(module, "pathFragment", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
+  add("pathFragment", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = p.getPath(rt, args[0])
       if pp.isLocal or pp.fragment.isNone:
-        result = initValue("")
+        newStr(rt, "")
       else:
-        result = initValue(pp.fragment.get)
-  )
+        newStr(rt, pp.fragment.get))
 
-  script.addProc(module, "pathExt", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
+  add("pathExt", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = p.getPath(rt, args[0])
       if pp.isLocal:
-        if pp.localExt.isSome: result = initValue(pp.localExt.get)
-        else: result = initValue("")
+        if pp.localExt.isSome: newStr(rt, pp.localExt.get)
+        else: newStr(rt, "")
       else:
-        if pp.ext.isSome: result = initValue(pp.ext.get)
-        else: result = initValue("")
-  )
+        if pp.ext.isSome: newStr(rt, pp.ext.get)
+        else: newStr(rt, ""))
 
-  script.addProc(module, "pathScheme", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
+  add("pathScheme", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let pp = p.getPath(rt, args[0])
       if pp.isLocal:
-        result = initValue("")
+        newStr(rt, "")
       else:
-        result = initValue(pp.scheme)
-  )
+        newStr(rt, pp.scheme))
 
-  script.addProc(module, "pathRaw", @[paramDef("p", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let pp = getPath(args[0].objectVal.foreign.data)
-      result = initValue(pp.raw)
-  )
+  add("pathRaw", @[paramDef("p", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, p.getPath(rt, args[0]).raw))

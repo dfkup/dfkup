@@ -5,17 +5,24 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[json, options]
 import pkg/openparser/feed
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 type
   FeedBox = ref object
     feed: AtomFeed
 
-proc getFeed(v: Value): AtomFeed =
-  cast[FeedBox](v.objectVal.foreign.data).feed
+proc getFeed(p: VmProcess, rt: Runtime, v: Value): AtomFeed =
+  let box = unwrapForeign[FeedBox](p, rt, v)
+  if box == nil:
+    raise newException(ValueError, "expected an Atom feed")
+  box.feed
 
 proc optStr(o: Option[string]): JsonNode =
   if o.isSome: %(o.get()) else: newJNull()
@@ -92,39 +99,36 @@ proc feedToJson(f: AtomFeed): JsonNode =
   for e in f.entries: entries.add(entryToJson(e))
   result["entries"] = entries
 
-proc wrapFeed(f: AtomFeed): Value =
-  result = initValue(tyPointer, FeedBox(feed: f))
-  result.objectVal.foreign.tag = "AtomFeed"
+proc initFeed*(script: Script, module: Module, p: VmProcess) =
 
-proc initFeed*(script: Script, module: Module) =
 
-  script.addProc(module, "parseAtom", @[paramDef("s", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapFeed(parseAtom(strFlat(args[0]))))
+  add("parseAtom", @[paramDef("s", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, FeedBox(feed: parseAtom(strVal(args[0])))))
 
-  script.addProc(module, "parseAtomFile", @[paramDef("path", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapFeed(parseAtom(readFile(strFlat(args[0])))))
+  add("parseAtomFile", @[paramDef("path", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, FeedBox(feed: parseAtom(readFile(strVal(args[0]))))))
 
-  script.addProc(module, "fetchAtom", @[paramDef("url", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapFeed(fetchAtom(strFlat(args[0]))))
+  add("fetchAtom", @[paramDef("url", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, FeedBox(feed: fetchAtom(strVal(args[0])))))
 
-  script.addProc(module, "feedInfo", @[paramDef("feed", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(feedToJson(getFeed(args[0]))))
+  add("feedInfo", @[paramDef("feed", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, feedToJson(p.getFeed(rt, args[0]))))
 
-  script.addProc(module, "entries", @[paramDef("feed", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
+  add("entries", @[paramDef("feed", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       var arr = newJArray()
-      for e in getFeed(args[0]).entries:
+      for e in p.getFeed(rt, args[0]).entries:
         arr.add(entryToJson(e))
-      result = initValue(arr))
+      jsonToValue(rt, arr))
 
-  script.addProc(module, "entryCount", @[paramDef("feed", ttyPointer)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getFeed(args[0]).entries.len.int64))
+  add("entryCount", @[paramDef("feed", ttyPointer)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(int64(p.getFeed(rt, args[0]).entries.len)))
 
-  script.addProc(module, "toAtomXml", @[paramDef("feed", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(toAtomXml(getFeed(args[0]))))
+  add("toAtomXml", @[paramDef("feed", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, toAtomXml(p.getFeed(rt, args[0]))))

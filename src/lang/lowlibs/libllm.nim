@@ -21,12 +21,17 @@
 ## `llmChat` and `llmChatChunks` are the blocking convenience forms, and both
 ## are written in dfkup so they compose with `await` like any other coroutine.
 
-import std/[strutils, asyncdispatch, sequtils]
+import std/[strutils, asyncdispatch, sequtils, options]
+import ../transformers
 import pkg/chachachat/[llmclient]
 import pkg/openparser/json
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
-import ./compileutils
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/[ast, script, symbols]
+import pkg/vancode/ffi/loader
+
+import ../parser
+import ../valuebridge
+import ../vmprocess
 
 type
   LlmBindError* = object of ValueError
@@ -63,30 +68,38 @@ proc makeStreamCb(j: LlmRequest): ResponseStreamCb =
     else:
       discard
 
-# The registry index is what travels to dfkup as a pointer, so the foreign
+# The registry index travels to dfkup inside a foreign box, so the
 # value stays opaque and releasing a request just clears its slot.
-proc handleValue(id: int): Value =
-  result = Value(typeId: tyPointer)
-  result.objectVal = Object(isForeign: true,
-    foreign: ForeignData(data: cast[pointer](id), destructor: nil))
+type LlmHandle = ref object
+  idx: int
+  isRequest: bool
 
-proc sessionValue(c: LlmSession): Value =
+proc sessionValue(p: VmProcess, rt: Runtime, c: LlmSession): Value =
   sessions.add c
-  handleValue(sessions.high)
+  p.wrapForeign(rt, LlmHandle(idx: sessions.high))
 
-proc requestValue(j: LlmRequest): Value =
+proc requestValue(p: VmProcess, rt: Runtime, j: LlmRequest): Value =
   requests.add j
-  handleValue(requests.high)
+  p.wrapForeign(rt, LlmHandle(idx: requests.high, isRequest: true))
 
-proc sessionAt(args: StackView, i: int): LlmSession =
-  let id = cast[int](args[i].objectVal.foreign.data)
+proc handleIdx(p: VmProcess, rt: Runtime, v: Value,
+    isRequest: bool): int =
+  let box = unwrapForeign[LlmHandle](p, rt, v)
+  if box == nil or box.isRequest != isRequest:
+    raise newException(LlmBindError, "llm handle expected")
+  box.idx
+
+proc sessionAt(p: VmProcess, rt: Runtime, args: StackView,
+    i: int): LlmSession =
+  let id = p.handleIdx(rt, args[i], false)
   if id < 0 or id >= sessions.len or sessions[id].isNil:
     raise newException(LlmBindError,
       "llm client " & $id & " is no longer valid")
   result = sessions[id]
 
-proc requestAt(args: StackView, i: int): LlmRequest =
-  let id = cast[int](args[i].objectVal.foreign.data)
+proc requestAt(p: VmProcess, rt: Runtime, args: StackView,
+    i: int): LlmRequest =
+  let id = p.handleIdx(rt, args[i], true)
   if id < 0 or id >= requests.len or requests[id].isNil:
     raise newException(LlmBindError,
       "llm job " & $id & " is no longer valid")
@@ -169,9 +182,12 @@ async func llmChatChunks*(client: pointer, prompt: string, opts: json): array =
   return out
 """
 
-proc initLlm*(script: Script, module: Module) =
-  discard module.genPtr(tyPointer, "LlmSession")
-  discard module.genPtr(tyPointer, "LlmRequest")
+proc initLlm*(script: Script, module: Module, p: VmProcess) =
+  block:
+    let sysMod = module.systemModule()
+    let ptrTarget = if sysMod != nil: sysMod.sym("pointer") else: nil
+    discard newPointerType(module, "LlmSession", ptrTarget)
+    discard newPointerType(module, "LlmRequest", ptrTarget)
   let sessionTy = module.sym"LlmSession"
   let requestTy = module.sym"LlmRequest"
 
@@ -179,77 +195,77 @@ proc initLlm*(script: Script, module: Module) =
   # Clients
   #
 
-  script.addProc(module, "llmNewClient",
+  add("llmNewClient",
     params = @[paramDef("baseUrl", ttyString), paramDef("apiKey", ttyString),
                paramDef("model", ttyString)],
     returnTy = ttyPointer, returnTySym = sessionTy,
-    impl = proc (args: StackView, argc: int): Value =
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
       let
-        baseUrl = strFlat(args[0])
-        apiKey = strFlat(args[1])
-        model = strFlat(args[2])
+        baseUrl = strVal(args[0])
+        apiKey = strVal(args[1])
+        model = strVal(args[2])
       if baseUrl.len == 0:
         raise newException(LlmBindError, "llmNewClient needs a baseUrl")
       if model.len == 0:
         raise newException(LlmBindError, "llmNewClient needs a model")
-      result = sessionValue(LlmSession(
+      result = p.sessionValue(rt, LlmSession(
         inner: newLlmClient(baseUrl, apiKey, model))))
 
-  script.addProc(module, "llmOpenRouterClient",
+  add("llmOpenRouterClient",
     params = @[paramDef("apiKey", ttyString), paramDef("model", ttyString)],
     returnTy = ttyPointer, returnTySym = sessionTy,
-    impl = proc (args: StackView, argc: int): Value =
-      result = sessionValue(LlmSession(inner: newOpenRouterClient(
-        strFlat(args[0]), strFlat(args[1])))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = p.sessionValue(rt, LlmSession(inner: newOpenRouterClient(
+        strVal(args[0]), strVal(args[1])))))
 
-  script.addProc(module, "llmOpenCodeClient",
+  add("llmOpenCodeClient",
     params = @[paramDef("apiKey", ttyString), paramDef("model", ttyString)],
     returnTy = ttyPointer, returnTySym = sessionTy,
-    impl = proc (args: StackView, argc: int): Value =
-      result = sessionValue(LlmSession(inner: newOpenCodeClient(
-        strFlat(args[0]), strFlat(args[1])))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = p.sessionValue(rt, LlmSession(inner: newOpenCodeClient(
+        strVal(args[0]), strVal(args[1])))))
 
-  script.addProc(module, "llmModel",
+  add("llmModel",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(sessionAt(args, 0).inner.model))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.sessionAt(rt, args, 0).inner.model))
 
-  script.addProc(module, "llmBaseUrl",
+  add("llmBaseUrl",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(sessionAt(args, 0).inner.baseUrl))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.sessionAt(rt, args, 0).inner.baseUrl))
 
-  script.addProc(module, "llmUserAgent",
+  add("llmUserAgent",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(getUserAgent(sessionAt(args, 0).inner)))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(getUserAgent(p.sessionAt(rt, args, 0).inner)))
 
   #
   # Requests: start, step, then read the result
   #
 
-  script.addProc(module, "llmStart",
+  add("llmStart",
     params = @[paramDef("client", ttyPointer), paramDef("prompt", ttyString),
-               paramDef("opts", ttyJson, initValue(newJObject()))],
+               paramDef("opts", ttyJson, newObj(p.session.rt))],
     returnTy = ttyPointer, returnTySym = requestTy,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = sessionAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.sessionAt(rt, args, 0)
       let j = LlmRequest(client: c.inner)
-      let opts = parseOpts(if argc > 2: args[2].jsonVal else: newJObject())
-      j.future = c.inner.chat(strFlat(args[1]), opts, j.makeStreamCb())
-      result = requestValue(j))
+      let opts = parseOpts(if argc > 2: valueToJson(rt, args[2]) else: newJObject())
+      j.future = c.inner.chat(strVal(args[1]), opts, j.makeStreamCb())
+      result = p.requestValue(rt, j))
 
-  script.addProc(module, "llmStep",
+  add("llmStep",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
       ## Poll point for the request. `llmDone` does the actual event loop pass,
       ## so this is a no-op kept for symmetry with the dfkup driver.
-      discard requestAt(args, 0))
+      discard p.requestAt(rt, args, 0))
 
-  script.addProc(module, "llmDone",
+  add("llmDone",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      let j = requestAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let j = p.requestAt(rt, args, 0)
       if not j.future.finished:
         # one non-blocking pass over the event loop, so the VM stays responsive
         try:
@@ -258,21 +274,21 @@ proc initLlm*(script: Script, module: Module) =
           discard # nothing registered yet
       result = initValue(j.future.finished))
 
-  script.addProc(module, "llmFailed",
+  add("llmFailed",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(requestAt(args, 0).future.failed))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.requestAt(rt, args, 0).future.failed))
 
-  script.addProc(module, "llmError",
+  add("llmError",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let j = requestAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let j = p.requestAt(rt, args, 0)
       result = initValue(if j.future.failed: j.future.error.msg else: ""))
 
-  script.addProc(module, "llmText",
+  add("llmText",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let j = requestAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let j = p.requestAt(rt, args, 0)
       if not j.future.finished:
         raise newException(LlmBindError,
           "llmText called before the request finished, check llmDone first")
@@ -280,75 +296,75 @@ proc initLlm*(script: Script, module: Module) =
         raise newException(LlmBindError, j.future.error.msg)
       result = initValue(j.chunks.join()))
 
-  script.addProc(module, "llmReasoning",
+  add("llmReasoning",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(requestAt(args, 0).reasoning.join()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.requestAt(rt, args, 0).reasoning.join()))
 
-  script.addProc(module, "llmTakeChunks",
+  add("llmTakeChunks",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
       ## Drain the chunks buffered since the last call, so a coroutine can
       ## stream them out incrementally.
-      let j = requestAt(args, 0)
+      let j = p.requestAt(rt, args, 0)
       var drained = newJArray()
       for c in j.chunks:
         drained.add %c
       j.chunks = @[]
-      result = initValue(drained))
+      result = jsonToValue(rt, drained))
 
-  script.addProc(module, "llmResponse",
+  add("llmResponse",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      let j = requestAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let j = p.requestAt(rt, args, 0)
       if not j.future.finished:
         raise newException(LlmBindError,
           "llmResponse called before the request finished")
       if j.future.failed:
         raise newException(LlmBindError, j.future.error.msg)
-      result = initValue(j.future.read.responseJson()))
+      result = jsonToValue(rt, j.future.read.responseJson()))
 
-  script.addProc(module, "llmRelease",
+  add("llmRelease",
     params = @[paramDef("job", ttyPointer)], returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      requests[cast[int](args[0].objectVal.foreign.data)] = nil)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      requests[p.handleIdx(rt, args[0], true)] = nil)
 
   #
   # Conversations
   #
 
-  script.addProc(module, "llmNewConversation",
+  add("llmNewConversation",
     params = @[paramDef("client", ttyPointer),
-               paramDef("title", ttyString, initValue("New Conversation"))],
+               paramDef("title", ttyString, newStr(p.session.rt, "New Conversation"))],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = sessionAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.sessionAt(rt, args, 0)
       c.conv = newConversation(c.inner, nil,
-        (if argc > 1: strFlat(args[1]) else: "New Conversation")))
+        (if argc > 1: strVal(args[1]) else: "New Conversation")))
 
-  script.addProc(module, "llmAddMessage",
+  add("llmAddMessage",
     params = @[paramDef("client", ttyPointer), paramDef("role", ttyString),
                paramDef("content", ttyString)],
     returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = sessionAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.sessionAt(rt, args, 0)
       if c.conv.isNil:
         raise newException(LlmBindError,
           "call llmNewConversation before llmAddMessage")
       let role =
-        case strFlat(args[1])
+        case strVal(args[1])
         of "user": UserMessageRole.user
         of "assistant": UserMessageRole.assistant
         of "system": UserMessageRole.system
         else: raise newException(LlmBindError,
-          "unknown role: " & strFlat(args[1]) &
+          "unknown role: " & strVal(args[1]) &
           " (expected user, assistant or system)")
-      c.conv.addMessage(role, strFlat(args[2])))
+      c.conv.addMessage(role, strVal(args[2])))
 
-  script.addProc(module, "llmHistory",
+  add("llmHistory",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = sessionAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.sessionAt(rt, args, 0)
       if c.conv.isNil:
         raise newException(LlmBindError, "no conversation has been started")
       var msgs = newJArray()
@@ -357,14 +373,25 @@ proc initLlm*(script: Script, module: Module) =
         entry["role"] = %($m.role)
         entry["content"] = %m.content
         msgs.add entry
-      result = initValue(msgs))
+      result = jsonToValue(rt, msgs))
 
-  script.addProc(module, "llmConversationTitle",
+  add("llmConversationTitle",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = sessionAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.sessionAt(rt, args, 0)
       if c.conv.isNil:
         raise newException(LlmBindError, "no conversation has been started")
       result = initValue(c.conv.getTitle()))
 
-  compileCode(script, module, ChatCoroSrc & ChatChunksCoroSrc)
+  block:
+    # Compile the dfkup coroutine drivers into a side module and
+    # merge their exports (llmChat/llmChatChunks) into this module.
+    var driverProgram: Ast
+    parseScript(driverProgram, ChatCoroSrc & ChatChunksCoroSrc)
+    let driverModule = newModule("llmdrivers", some"llmdrivers.dfkup")
+    discard registerModule(script, driverModule)
+    driverModule.importModule(module, "llm")
+    let loadedDriver = p.session.compileAndLoadModule(driverModule,
+      driverProgram)
+    discard p.session.executeModule(loadedDriver)
+    discard module.load(driverModule, true)

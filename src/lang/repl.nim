@@ -1,33 +1,44 @@
-import std/[tables, strformat, options, strutils]
-import pkg/vancode/interpreter/[ast, codegen, chunk, sym, vm, value]
-import ./parser
-import ./lowlibs/libsystem
-import ./stdlib_loader
+# DFkup - A fast scripting language for cool kids!
+#
+# (c) 2026 George Lemon | LGPLv3 License
+#          Made by Humans from OpenPeeps
+#          https://dfkup.dev
+#          https://github.com/dfkup/dfkup
 
-proc newStdlibs*(script: Script, systemModule: Module): StandardLibrary =
-  ## All stdlibs are compiled into the binary via `stdlib_all` and
-  ## initialize lazily on first import (see `loadStdlibFactory`). The
-  ## table starts empty and fills from vancode's cache as modules load.
-  result = newTable[string, ModuleLibrary]()
-  discard script
-  discard systemModule
+import std/[options, strformat, strutils]
+
+import ./transformers
+import pkg/vancode/abi/[instr, value]
+import pkg/vancode/frontend/[ast, resolver, script, symbols]
+import pkg/vancode/ffi/loader
+
+import ./parser
+import ./stdlib_loader
+import ./valuebridge
+import ./vmprocess
+import ./lowlibs/libsystem
 
 type ReplSession* = object
   script*: Script
-  module*: Module
   systemModule*: Module
-  stdlibs*: StandardLibrary
-  vm*: Vm
+  process*: VmProcess
+  lastModule: Module
+    ## Previous line's module, loaded into the next line's module so
+    ## variables and functions from earlier lines stay visible.
+  lineNo: int
+
+proc parseReplFile(program: var Ast, path: string, resolver: FileResolver) =
+  let code = resolver.readFile(path)
+  parseScript(program, code)
+  program.sourcePath = path
 
 proc initReplSession*(): ReplSession =
-  result.script = newScript(newChunk("repl"))
-  result.module = newModule("repl", some"repl.dfkup")
+  result.script = newScript()
   result.systemModule = newModule("system", some"system.dfkup")
-  initSystem(result.script, result.systemModule)
-  result.module.load(result.systemModule)
-  result.stdlibs = newStdlibs(result.script, result.systemModule)
-  result.script.stdpos = result.script.procs.high
-  result.vm = newVirtualMachine(VMPreferences())
+  result.process = newVmProcess(result.script)
+  initSystem(result.script, result.systemModule, result.process)
+  result.script.stdlibLoader = loadStdlibFactory(result.process)
+  result.script.parserCallback = parseReplFile
 
 proc evalRepl*(session: var ReplSession, code: string): string =
   var program: Ast
@@ -35,20 +46,27 @@ proc evalRepl*(session: var ReplSession, code: string): string =
     parseScript(program, code)
   except DfkupParserError as e:
     return "parse error: (" & $e.ln & "," & $e.col & "): " & e.msg
-  var chunk = newChunk("repl")
-  var gen = initCompiler(session.script, session.module, chunk,
-    stdlibs = session.stdlibs, stdlibLoader = loadStdlibFactory)
-  gen.allowExprResult = true
+  inc session.lineNo
+  let module = newModule("repl" & $session.lineNo, some"repl.dfkup")
+  if session.lastModule != nil:
+    discard module.load(session.lastModule)
+  module.load(session.systemModule)
+  session.lastModule = module
   try:
-    gen.genScript(program, none(string))
+    let loaded = session.process.session.compileAndLoadModule(module, program)
+    session.process.applyHostVars()
+    let (res, status) = session.process.executeAllInits(loaded)
+    case status
+    of runDone, runReturn:
+      if not isEmpty(res) and not isNull(res):
+        result = displayValue(session.process.session.rt, res)
+    of runUncaughtThrow:
+      result = "runtime error: " &
+        displayValue(session.process.session.rt, res)
+    else:
+      result = "runtime error: execution failed (status " & $status & ")"
   except CatchableError as e:
-    return "compile error: " & e.msg
-  try:
-    let r = session.vm.interpret(session.script, chunk)
-    if r.typeId notin {tyNil}:
-      result = $r
-  except CatchableError as e:
-    result = "runtime error: " & e.msg
+    result = "compile error: " & e.msg
 
 proc runRepl*() =
   var session = initReplSession()
@@ -80,3 +98,4 @@ proc runRepl*() =
       break
     except EOFError:
       break
+  closeVmProcess(session.process)

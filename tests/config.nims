@@ -1,9 +1,9 @@
 switch("path", "$projectDir/../src")
-switch("path", "/Users/georgelemon/Development/packages/vancode/src")
+switch("path", "/Users/georgelemon/Development/packages/vanjit/src")
 switch("path", "/Users/georgelemon/Development/packages/voodoo/src")
 switch("path", "/Users/georgelemon/Development/packages/openparser/src")
 switch("path", "/Users/georgelemon/Development/toys/datpkgr/src")
---define:features.vancode.jit
+--define:vancodeStaticLink
 --define:supranimUseGlobalOnRequest
 # Heap contract with the stdlib shard dylibs (see stdkups
 # `tools/build_shards.nim` and src/dfkup.nims): every image in the

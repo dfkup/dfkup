@@ -5,91 +5,75 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[net, httpcore]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
-import pkg/vancode/interpreter/jit/jit_values
-import pkg/vancode/interpreter/jit/compiler_bridge
-import pkg/vancode/interpreter/vm
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 import pkg/supranim/network/webserver
+
+import ../valuebridge
+import ../vmprocess
 
 type
   DfkupWebServer = ref object
     inner: WebServer
     callback: Value
 
-proc setHttpHostVm*(vm: pointer) =
-  ## Point this image's JIT-bridge globals at the host VM. The host calls
-  ## it after creating its VM (via the `stdlib_loader` VM hook); without
-  ## it `execCallback` below sees a nil VM and every request falls
-  ## through to the empty-body default. Native callback procs run through
-  ## nested `interpret` on the VM thread (the server loop runs inside the
-  ## `listen` foreign proc); JIT compilation stays host-side.
-  setJitVm(cast[Vm](vm))
+var hostProcess: VmProcess
+var httpCallback: Value
+var httpRt: Runtime
 
-proc callCallback*(procScript: cstring, procId: int32,
-                   flatArgs: ptr int64, argc: int32,
-                   argTypes: ptr int32): int64 {.cdecl, importc.}
+proc httpOnRequest(req: var Request) {.nimcall, gcsafe.} =
+  {.gcsafe.}:
+    var body = ""
+    if not isEmpty(httpCallback) and not isNull(httpCallback):
+      let path = if req.path.len == 0: "/" else: req.path
+      let methStr = $req.httpMethod
+      let meth = if methStr.len == 0: "GET" else: methStr
+      try:
+        let pathV = newStr(httpRt, path)
+        let methV = newStr(httpRt, meth)
+        let rv = hostProcess.callScript(httpCallback, [pathV, methV])
+        if isStringVal(rv):
+          body = strVal(rv)
+      except CatchableError:
+        body = ""
+    req.send(Http200, body,
+      newHttpHeaders([("Content-Type", "text/plain")]))
 
-proc execCallback*(procScript: cstring, procId: int32,
-                   flatArgs: ptr int64, argc: int32,
-                   argTypes: ptr int32): int64 {.cdecl, importc.}
+proc setHttpHostVm*(p: VmProcess) =
+  ## Point this image's callback dispatch at the host process. The
+  ## host calls it after creating its session (via the stdlib_loader
+  ## VM hook); the server loop runs inside the `listen` host proc, so
+  ## request callbacks re-enter the VM reentrantly on this thread.
+  hostProcess = p
 
-proc initHttp*(script: Script, module: Module) =
-  discard module.genPtr(tyPointer, "WebServer")
-  discard module.genPtr(tyPointer, "Request")
-  let ptrTy = module.sym"WebServer"
+proc getServer(p: VmProcess, rt: Runtime, v: Value): DfkupWebServer =
+  let box = unwrapForeign[DfkupWebServer](p, rt, v)
+  if box == nil:
+    raise newException(ValueError, "expected a web server")
+  box
 
-  script.addProc(module, "newWebServer", returnTy = ttyPointer,
-    returnTySym = ptrTy,
-    impl = proc (args: StackView, argc: int): Value =
-      let server = DfkupWebServer(
-        inner: newWebServer(Port(8000)))
-      GC_ref(server)
-      result = Value(typeId: tyPointer)
-      result.objectVal = Object(isForeign: true,
-        foreign: ForeignData(data: cast[pointer](server),
-          destructor: proc (data: pointer) {.nimcall.} =
-            GC_unref(cast[DfkupWebServer](data)))))
+proc initHttp*(script: Script, module: Module, p: VmProcess) =
+  discard newPointerType(module, "WebServer", module.sym("pointer"))
+  discard newPointerType(module, "Request", module.sym("pointer"))
 
-  script.addProc(module, "listen",
-    params = @[paramDef("server", ttyPointer), paramDef("port", ttyInt), paramDef("callback", ttyProc)],
-    returnTy = ttyVoid, impl =
-    proc (args: StackView, argc: int): Value =
-      let s = cast[DfkupWebServer](args[0].objectVal.foreign.data)
-      let port = Port(args[1].intVal.int)
+
+  add("newWebServer", @[], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, DfkupWebServer(inner: newWebServer(Port(8000)))))
+
+  add("listen",
+    @[paramDef("server", ttyPointer), paramDef("port", ttyInt),
+      paramDef("callback", ttyProc)],
+    ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let s = p.getServer(rt, args[0])
+      let port = Port(int(intVal64(args[1])))
       s.inner.port = port
       s.callback = args[2]
-      let cb = s.callback
-      s.inner.start(
-        # dfkup is compiling with `-d:supranimUseGlobalOnRequest`
-        # to allow using the onRequest callback as a closure
-        proc(req: var Request) {.gcsafe.} =
-          {.gcsafe.}:
-            var body: string
-            if cb.typeId != tyNil:
-              let path = if req.path.len == 0: "/" else: req.path
-              let methStr = $req.httpMethod
-              let meth = if methStr.len == 0: "GET" else: methStr
-              var flatArgs: array[2, int64]
-              var argTypes: array[2, int32]
-              var bridgeBuf: array[2, Value]
-              bridgeBuf[0] = initValue(path)
-              flatArgs[0] = jitRootValue(bridgeBuf[0])
-              argTypes[0] = tyString.int32
-              bridgeBuf[1] = initValue(meth)
-              flatArgs[1] = jitRootValue(bridgeBuf[1])
-              argTypes[1] = tyString.int32
-              let raw = execCallback(cstring(cb.procVal.procScript),
-                cb.procVal.procId.int32, addr flatArgs[0], 2, addr argTypes[0])
-              let rv = cast[Value](raw)
-              if rv != nil and rv.typeId == tyString:
-                body = strFlat(rv)
-            req.send(Http200, body,
-              newHttpHeaders([("Content-Type", "text/plain")]))))
-
-  script.addProc(module, "echo",
-    params = @[paramDef("x", ttyPointer)],
-    returnTy = ttyVoid, impl =
-    proc (args: StackView, argc: int): Value =
-      echo $args[0])
+      httpCallback = args[2]
+      httpRt = rt
+      p.rootValue(rt, args[2])
+      s.inner.start(httpOnRequest)
+      emptyValue())

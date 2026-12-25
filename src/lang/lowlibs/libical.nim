@@ -5,13 +5,20 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[json, options]
 import pkg/openparser/ical
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc getCal(v: Value): IcalCalendar =
-  cast[IcalCalendar](v.objectVal.foreign.data)
+import ../valuebridge
+import ../vmprocess
+
+proc getCal(p: VmProcess, rt: Runtime, v: Value): IcalCalendar =
+  let cal = unwrapForeign[IcalCalendar](p, rt, v)
+  if cal == nil:
+    raise newException(ValueError, "expected an iCalendar value")
+  cal
 
 proc optStr(o: Option[string]): JsonNode =
   if o.isSome: %(o.get()) else: newJNull()
@@ -39,38 +46,37 @@ proc eventsOf(cal: IcalCalendar): seq[IcalEvent] =
     if comp.kind == cckEvent:
       result.add(comp.event)
 
-proc initIcal*(script: Script, module: Module) =
+proc initIcal*(script: Script, module: Module, p: VmProcess) =
 
-  script.addProc(module, "parseIcal", @[paramDef("s", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseIcal(strFlat(args[0])))
-      result.objectVal.foreign.tag = "ICalCalendar")
 
-  script.addProc(module, "parseIcalFile", @[paramDef("path", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, parseIcal(readFile(strFlat(args[0]))))
-      result.objectVal.foreign.tag = "ICalCalendar")
+  add("parseIcal", @[paramDef("s", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, parseIcal(strVal(args[0]))))
 
-  script.addProc(module, "calendarInfo", @[paramDef("cal", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let cal = getCal(args[0])
+  add("parseIcalFile", @[paramDef("path", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, parseIcal(readFile(strVal(args[0])))))
+
+  add("calendarInfo", @[paramDef("cal", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let cal = p.getCal(rt, args[0])
       var info = newJObject()
       info["prodId"] = optStr(cal.prodId)
       info["version"] = optStr(cal.version)
       info["eventCount"] = %(eventsOf(cal).len)
-      result = initValue(info))
+      jsonToValue(rt, info))
 
-  script.addProc(module, "events", @[paramDef("cal", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
+  add("events", @[paramDef("cal", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       var arr = newJArray()
-      for e in eventsOf(getCal(args[0])):
+      for e in eventsOf(p.getCal(rt, args[0])):
         arr.add(eventToJson(e))
-      result = initValue(arr))
+      jsonToValue(rt, arr))
 
-  script.addProc(module, "eventCount", @[paramDef("cal", ttyPointer)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(eventsOf(getCal(args[0])).len.int64))
+  add("eventCount", @[paramDef("cal", ttyPointer)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(int64(eventsOf(p.getCal(rt, args[0])).len)))
 
-  script.addProc(module, "toIcal", @[paramDef("cal", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(toIcal(getCal(args[0]))))
+  add("toIcal", @[paramDef("cal", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, toIcal(p.getCal(rt, args[0]))))

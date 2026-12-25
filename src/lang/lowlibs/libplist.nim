@@ -9,32 +9,33 @@
 
 import std/[strutils]
 import pkg/openparser/plist
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initPlist*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "parsePlist", @[paramDef("s", ttyString)], ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parsePlist(strFlat(args[0])))
-  )
+proc initPlist*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
-  script.addProc(module, "parsePlistFile", @[paramDef("path", ttyString)], ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parsePlistFile(strFlat(args[0])))
-  )
 
-  script.addProc(module, "parseXmlPlist", @[paramDef("s", ttyString)], ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parseXmlPlist(strFlat(args[0])))
-  )
+  add("parsePlist", @[paramDef("s", ttyString)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, parsePlist(strVal(args[0]))))
 
-  script.addProc(module, "parseXmlPlistFile", @[paramDef("path", ttyString)], ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(parseXmlPlistFile(strFlat(args[0])))
-  )
+  add("parsePlistFile", @[paramDef("path", ttyString)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, parsePlistFile(strVal(args[0]))))
 
-  script.addProc(module, "toXmlPlist", @[paramDef("node", ttyJson)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(toXmlPlist(args[0].jsonVal))
-  )
+  add("parseXmlPlist", @[paramDef("s", ttyString)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, parseXmlPlist(strVal(args[0]))))
+
+  add("parseXmlPlistFile", @[paramDef("path", ttyString)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, parseXmlPlistFile(strVal(args[0]))))
+
+  add("toXmlPlist", @[paramDef("node", ttyJson)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, toXmlPlist(valueToJson(rt, args[0]))))

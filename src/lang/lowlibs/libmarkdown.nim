@@ -5,12 +5,16 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[json, options, strutils, tables]
 import pkg/marvdown
 import pkg/marvdown/parser
 import pkg/openparser/[html, yaml]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 type
   MarkdownDoc = ref object
@@ -74,12 +78,11 @@ proc buildOptions(opts: JsonNode): MarkdownOptions =
     parseYaml: optBool(opts, "parseYaml", true)
   )
 
-proc wrapDoc(doc: MarkdownDoc): Value =
-  result = initValue(tyPointer, doc)
-  result.objectVal.foreign.tag = "MarkdownDoc"
-
-proc getDoc(v: Value): MarkdownDoc =
-  result = cast[MarkdownDoc](v.objectVal.foreign.data)
+proc getDoc(p: VmProcess, rt: Runtime, v: Value): MarkdownDoc =
+  let doc = unwrapForeign[MarkdownDoc](p, rt, v)
+  if doc == nil:
+    raise newException(ValueError, "expected a markdown document")
+  doc
 
 proc ensureRendered(doc: MarkdownDoc) =
   ## Render once and cache: marvdown fills heading selectors during toHtml,
@@ -96,37 +99,42 @@ proc normMarkdownSource(s: string): string =
   ## carries a `\r` and the header is silently missed.
   result = s.replace("\r\n", "\n").replace("\r", "\n")
 
-proc initMarkdown*(script: Script, module: Module) =
+proc initMarkdown*(script: Script, module: Module, p: VmProcess) =
 
-  script.addProc(module, "parseMarkdown", @[paramDef("source", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(strFlat(args[0]))))))
 
-  script.addProc(module, "parseMarkdown", @[paramDef("source", ttyString),
+  add("parseMarkdown", @[paramDef("source", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, MarkdownDoc(
+        md: newMarkdown(normMarkdownSource(strVal(args[0]))))))
+
+  add("parseMarkdown", @[paramDef("source", ttyString),
       paramDef("opts", ttyJson)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      let opts = buildOptions(args[1].jsonVal)
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(strFlat(args[0])), opts))))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let opts = buildOptions(valueToJson(rt, args[1]))
+      p.wrapForeign(rt, MarkdownDoc(
+        md: newMarkdown(normMarkdownSource(strVal(args[0])), opts))))
 
-  script.addProc(module, "parseMarkdownFile", @[paramDef("path", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(readFile(strFlat(args[0])))))))
+  add("parseMarkdownFile", @[paramDef("path", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, MarkdownDoc(
+        md: newMarkdown(normMarkdownSource(readFile(strVal(args[0])))))))
 
-  script.addProc(module, "parseMarkdownFile", @[paramDef("path", ttyString),
+  add("parseMarkdownFile", @[paramDef("path", ttyString),
       paramDef("opts", ttyJson)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      let opts = buildOptions(args[1].jsonVal)
-      result = wrapDoc(MarkdownDoc(md: newMarkdown(normMarkdownSource(readFile(strFlat(args[0]))), opts))))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let opts = buildOptions(valueToJson(rt, args[1]))
+      p.wrapForeign(rt, MarkdownDoc(
+        md: newMarkdown(normMarkdownSource(readFile(strVal(args[0]))), opts))))
 
-  script.addProc(module, "getHtml", @[paramDef("doc", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      let doc = getDoc(args[0])
+  add("getHtml", @[paramDef("doc", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let doc = p.getDoc(rt, args[0])
       ensureRendered(doc)
-      result = initValue(doc.html))
+      newStr(rt, doc.html))
 
-  script.addProc(module, "getHeadings", @[paramDef("doc", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let doc = getDoc(args[0])
+  add("getHeadings", @[paramDef("doc", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let doc = p.getDoc(rt, args[0])
       ensureRendered(doc)
       var arr = newJArray()
       for item in doc.md.getSelectorItems():
@@ -135,38 +143,38 @@ proc initMarkdown*(script: Script, module: Module) =
         o["anchor"] = %(item.anchor)
         o["title"] = %(item.title)
         arr.add(o)
-      result = initValue(arr))
+      jsonToValue(rt, arr))
 
-  script.addProc(module, "getTitle", @[paramDef("doc", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      let doc = getDoc(args[0])
+  add("getTitle", @[paramDef("doc", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let doc = p.getDoc(rt, args[0])
       ensureRendered(doc)
-      result = initValue(doc.md.getTitle()))
+      newStr(rt, doc.md.getTitle()))
 
-  script.addProc(module, "getMeta", @[paramDef("doc", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let doc = getDoc(args[0])
+  add("getMeta", @[paramDef("doc", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let doc = p.getDoc(rt, args[0])
       let header = doc.md.getHeader()
       if header == nil:
-        result = initValue(newJNull())
+        nullValue()
       else:
         var o = newJObject()
         for k, v in header:
           o[k] = yamlNodeToJson(v)
-        result = initValue(o))
+        jsonToValue(rt, o))
 
-  script.addProc(module, "hasHeadings", @[paramDef("doc", ttyPointer)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      let doc = getDoc(args[0])
+  add("hasHeadings", @[paramDef("doc", ttyPointer)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let doc = p.getDoc(rt, args[0])
       ensureRendered(doc)
-      result = initValue(doc.md.hasSelectors()))
+      newBool(doc.md.hasSelectors()))
 
-  script.addProc(module, "hasFootnotes", @[paramDef("doc", ttyPointer)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      let doc = getDoc(args[0])
-      result = initValue(doc.md.hasFootnotes()))
+  add("hasFootnotes", @[paramDef("doc", ttyPointer)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let doc = p.getDoc(rt, args[0])
+      newBool(doc.md.hasFootnotes()))
 
-  script.addProc(module, "getJson", @[paramDef("doc", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let doc = getDoc(args[0])
-      result = initValue(parseJson(doc.md.toJson())))
+  add("getJson", @[paramDef("doc", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let doc = p.getDoc(rt, args[0])
+      jsonToValue(rt, parseJson(doc.md.toJson())))

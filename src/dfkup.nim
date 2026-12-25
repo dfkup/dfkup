@@ -5,26 +5,29 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import std/[algorithm, options, os, osproc, strformat, strutils, tables]
+import std/[algorithm, options, os, osproc, pathnorm, strformat, strutils, tables]
 
 import ./lang/transformers
 export transformers
-import pkg/vancode/interpreter/[ast, codegen, chunk, sym, vm, value,
-  resolver, manager]
-import pkg/vancode/interpreter/jit/jit
+import pkg/vancode/abi/[instr, value]
+import pkg/vancode/backend/embed
+import pkg/vancode/frontend/[ast, codegen, resolver, script, symbols]
+import pkg/vancode/ffi/loader
 
 # Re-exported for out-of-package embedders (the dfkup-js node addon
 # builds against this module): the bridge needs exactly these three
 # from dfkup's own scope. Selective on purpose — a blanket
 # `export json` would drag openparser's `JsonNode`/`getStr` into every
 # importer's scope and collide with `std/json`.
-from pkg/vancode/interpreter/ast import Ast
+from pkg/vancode/frontend/ast import Ast
 export Ast
 from ./lang/parser import parseScript
 export parseScript
 from pkg/openparser/json import toJson
 export toJson
 
+import ./lang/valuebridge
+import ./lang/vmprocess
 import ./lang/[parser]
 import ./lang/stdlib_loader
 import ./lang/stdlib_all
@@ -55,7 +58,7 @@ proc parseDfkupFile(astProgram: var Ast, path: string,
   let code =
     try:
       resolver.readFile(path)
-    except IOError as e:
+    except CatchableError as e:
       raise newException(DfkupError, "cannot read import: " & e.msg)
   try:
     parseScript(astProgram, code)
@@ -63,90 +66,149 @@ proc parseDfkupFile(astProgram: var Ast, path: string,
     raise newException(DfkupError, &"{path}({e.ln},{e.col}): {e.msg}")
   astProgram.sourcePath = path
 
+proc dfkupImportResolver(scr: Script, importer: Module, path: string,
+    alias: string, isInclude: bool): Module =
+  ## Import resolution for dfkup sources: stdlib delegation to the
+  ## frontend default, everything else resolved to a file (pkg/
+  ## through the package resolver) and compiled as a module with the
+  ## system module imported into it (dfkup sources expect builtin
+  ## types/procs unqualified in every file, like the old pipeline).
+  discard alias
+  discard isInclude
+  if path.startsWith("std/"):
+    return defaultImportResolver(scr, importer, path, alias, isInclude)
+  var resolvedPath = path
+  if resolvedPath.startsWith("pkg/"):
+    if scr.pkgResolver.isNone:
+      raise newException(ValueError,
+        "package resolver not configured for: " & path)
+    let found = scr.pkgResolver.get()(resolvedPath)
+    if found.isNone:
+      raise newException(ValueError, "package module not found: " & path)
+    resolvedPath = found.get()
+  var baseDir = getCurrentDir()
+  if importer != nil and importer.src.isSome:
+    let src = importer.src.get()
+    if src.len > 0:
+      baseDir = parentDir(absolutePath(src))
+  var resolved = if isAbsolute(resolvedPath): resolvedPath
+    else: absolutePath(resolvedPath, baseDir)
+  if splitFile(resolved).ext.len == 0 and
+      not scr.resolver.fileExists(resolved):
+    for ext in [".timl", ".dfkup", ".kup"]:
+      if scr.resolver.fileExists(resolved & ext):
+        resolved = resolved & ext
+        break
+  if not scr.resolver.fileExists(resolved):
+    raise newException(ValueError, "module not found: " & path)
+  let key = normalizedPath(resolved)
+  if key in scr.modules:
+    let existing = scr.modules[key]
+    if existing.compiling:
+      raise newException(ValueError, "circular module import: " & path)
+    return existing
+  if scr.parserCallback == nil:
+    raise newException(ValueError,
+      "no parser callback configured for: " & path)
+  var program: Ast
+  scr.parserCallback(program, key, scr.resolver)
+  result = newModule(key.extractFilename, some(key))
+  discard registerModule(scr, result)
+  let sysMod = if importer != nil: importer.systemModule() else: nil
+  if sysMod != nil:
+    result.importModule(sysMod, "system")
+  discard compileModule(scr, result, program)
+
 proc exec*(code: string, sourcePath: string, allowExprResult, enableHotCodeDetection: bool,
     autoloadConfig = false): string =
-  ## Core execution: parse, compile, run a DFkup script.
+  ## Core execution: parse, compile, run a DFkup script on a fresh
+  ## runtime session. `enableHotCodeDetection` is accepted for source
+  ## compatibility and ignored: the new backend JIT is always on and
+  ## has no off switch (the CLI `--nojit` flag was dropped with it).
+  discard enableHotCodeDetection
+  dfGenericProcs.clear()
   var program: Ast
   try:
     parseScript(program, code)
   except DfkupParserError as e:
     raise newException(DfkupError, &"{sourcePath}({e.ln},{e.col}): {e.msg}")
-  var
-    mainChunk = newChunk(sourcePath)
-    script = newScript(mainChunk)
+  let
+    script = newScript()
     module = newModule(sourcePath.extractFilename, some(sourcePath))
+    process = newVmProcess(script)
 
   let systemModule = newModule("system", some"system.timl")
-  initSystem(script, systemModule)
+  initSystem(script, systemModule, process)
   module.importModule(systemModule, "system")
 
-  var stdlibs: StandardLibrary = newTable[string, ModuleLibrary]()
-
-  # All stdlibs are compiled in through `lang/stdlib_all` and register
-  # lazily: a `std/<name>` import initializes its module on first request.
-  # Scripts that import nothing skip every module's init work.
+  # All ported stdlibs are compiled in through `lang/stdlib_all` and
+  # register lazily: a `std/<name>` import initializes its module on
+  # first request. Scripts that import nothing skip every module's
+  # init work.
+  script.stdlibLoader = loadStdlibFactory(process)
 
   if autoloadConfig:
     # `conf` mode makes `config({...})` available without an explicit
     # `import "std/config"`. Ordinary scripts still resolve `config` only
     # through that import. The module initializes here, before compilation.
-    module.importModule(loadStdlibModule("config", script, systemModule),
-      "config")
+    module.importModule(loadStdlibModule("config", script, systemModule,
+      process), "config")
 
-  script.stdpos = script.procs.high
+  script.parserCallback = parseDfkupFile
+  script.importResolver = dfkupImportResolver
 
-  # `pkg/<name>` imports resolve from the ~/.dfkup home through vancode's
-  # manager hook (no vancode changes needed): develop checkouts win,
-  # otherwise the latest installed version. Unresolvable specs get
-  # ErrImportError from vancode.
-  var manager = newModuleManager()
+  # `pkg/<name>` imports resolve from the ~/.dfkup home: develop
+  # checkouts win, otherwise the latest installed version.
+  # Unresolvable specs fail in the frontend's import resolver.
   let pkgCfg = newDfkupPkgConfig(ensureSource = false)
-  # `ensurePkgSource` (home-dir IO) runs only when a `pkg/` import
-  # actually needs resolving — plain `run` scripts never pay it.
   var pkgSourceEnsured = false
-  manager.pkgResolver = some(
+  script.pkgResolver = some(
     proc(spec: string): Option[string] {.closure.} =
       if not pkgSourceEnsured:
         pkgCfg.ensurePkgSource()
         pkgSourceEnsured = true
       pkgCfg.resolvePkgImport(spec))
-  var gen = initCompiler(script, module, mainChunk, manager = manager,
-                         stdlibs = stdlibs,
-                         parserCallback = parseDfkupFile,
-                         stdlibLoader = loadStdlibFactory)
-  gen.allowExprResult = allowExprResult
+
+  # Hand the process to stdlib hooks that re-enter it (libhttp server
+  # callbacks). Factories load at compile time below, before any run.
+  setStdlibVms(process)
+
   try:
-    gen.genScript(program, none(string))
+    let loaded = process.session.compileAndLoadModule(module, program)
+    process.applyHostVars()
+    let (res, status) = process.executeAllInits(loaded)
+    case status
+    of runDone, runReturn:
+      # The module result slot carries the last expression-statement
+      # value from any nesting level (while bodies leak assignments);
+      # only surface it when the program actually ends with an
+      # expression (old allowExprResult semantics).
+      let endsWithExpr = program.nodes.len > 0 and
+        program.nodes[^1].kind in {nkEmpty, nkNil, nkBool, nkInt, nkFloat,
+          nkString, nkIdent, nkPrefix, nkInfix, nkDot, nkBracket, nkCall,
+          nkArray, nkObjectStorage, nkIf, nkAwait, nkYield, nkThen}
+      if allowExprResult and endsWithExpr and
+          not isEmpty(res) and not isNull(res):
+        result = displayValue(process.session.rt, res)
+    of runUncaughtThrow:
+      raise newException(DfkupError,
+        "runtime error: " & displayValue(process.session.rt, res))
+    of runSuspended:
+      raise newException(DfkupError,
+        "runtime error: script suspended at top level")
+    else:
+      raise newException(DfkupError,
+        "runtime error: execution failed (status " & $status & ")")
+  except DfkupError:
+    raise
   except CatchableError as e:
     raise newException(DfkupError, e.msg)
-
-  var prefs = VMPreferences(enableHotCodeDetection : enableHotCodeDetection)
-  var vmInstance = newVirtualMachine(prefs)
-  when defined(features.vancode.jit):
-    # Gate the install itself, not just detection: the VM's hot-proc
-    # path checks `compileProcHook != nil` without consulting the
-    # preference, so an installed-but-disabled JIT would still compile
-    # and run hot procs natively under `--nojit`.
-    if enableHotCodeDetection:
-      installJit(vmInstance)
-  # Hand the VM to stdlib hooks that re-enter it (libhttp server callbacks).
-  # Factories load at compile time above, before any VM exists.
-  setStdlibVms(cast[pointer](vmInstance))
-  
-  vmInstance.prewarmScriptOps(script)
-  when defined(features.vancode.jit):
-    detectRecursiveAndCompile(vmInstance, enableHotCodeDetection)
-  try:
-    let resultVal = vmInstance.interpret(script, mainChunk)
-    if resultVal != nil and resultVal.typeId notin {tyNil}:
-      result = $resultVal
-  except CatchableError as e:
-    raise newException(DfkupError, "runtime error: " & e.msg)
   finally:
     # a script that aborts, errors, or is interrupted never reaches its own
     # `close(browser)`, and a browser handle's destructor only unrefs. Without
     # this a failed run leaves headless Chrome processes behind.
     # `browser` registers its cleanup hook via `cleanupStdlibs`.
+    closeVmProcess(process)
     cleanupStdlibs()
 
 proc runScript*(code: string, sourcePath = "script.dfkup", enableHotCodeDetection: bool = true): string =
@@ -174,12 +236,11 @@ proc runConfigFile*(path: string, command = "",
       autoloadConfig = true)
     if command.len == 0:
       return result
-    let cfg = takeActiveConfig()
-    if cfg == nil:
+    if not takeActiveConfig():
       raise newException(DfkupError, path & ": no config declaration found")
     let commandText =
       try:
-        findConfigCommand(cfg, command)
+        findConfigCommand(command)
       except ValueError as e:
         raise newException(DfkupError, path & ": " & e.msg)
     let shellResult = osproc.execCmdEx(commandText,
@@ -233,7 +294,6 @@ when isMainModule and not defined(napibuild):
     echo ""
     echo label("Scripting")
     echo "  run <script>            " & grey("run a .dfkup/.kup script")
-    echo "          --nojit         " & grey("disable the JIT compiler")
     echo "  exec <code>             " & grey("execute dfkup code inline")
     echo "  test [file]             " & grey("run tests/**/*.test.kup, or one file")
     echo "  conf [command]          " & grey("run a config.kup, optionally executing one configured command")
@@ -255,10 +315,10 @@ when isMainModule and not defined(napibuild):
     echo "  -h, --help              " & grey("show this help")
     echo "  --version               " & grey("show version")
 
-  proc runScriptFile(filePath: string, nojit: bool): int =
+  proc runScriptFile(filePath: string): int =
     ## Execute dfkup from a file
     try:
-      let result = runFile(filePath, not nojit)
+      let result = runFile(filePath)
       if result.len > 0:
         echo result
     except DfkupError as e:
@@ -327,7 +387,7 @@ when isMainModule and not defined(napibuild):
         return c
     ""
 
-  proc runTestFile(filePath: string, nojit: bool): int =
+  proc runTestFile(filePath: string): int =
     ## Run one test file. Files importing `std/test` get the summary
     ## appended: `testReport` prints `pass N/M tests` and raises on
     ## failure, which surfaces here as `DfkupError` and fails the file.
@@ -339,7 +399,7 @@ when isMainModule and not defined(napibuild):
       let src =
         if "std/test" in code: code & "\ntestReport()\n"
         else: code
-      discard exec(src, filePath, false, not nojit)
+      discard exec(src, filePath, false, true)
     except DfkupError as e:
       if "test run failed" notin e.msg:
         echo errPrefix() & " " & e.msg
@@ -349,12 +409,12 @@ when isMainModule and not defined(napibuild):
       return 1
     return 0
 
-  proc runTestFiles(files: seq[string], nojit: bool): int =
+  proc runTestFiles(files: seq[string]): int =
     ## Run each test file with a fresh interpreter state and summarize.
     var failedFiles: seq[string] = @[]
     for f in files:
       echo grey("# " & f)
-      if runTestFile(f, nojit) != 0:
+      if runTestFile(f) != 0:
         failedFiles.add(f)
     if files.len > 1:
       if failedFiles.len == 0:
@@ -365,7 +425,7 @@ when isMainModule and not defined(napibuild):
           " files: " & failedFiles.join(", ")
     if failedFiles.len == 0: 0 else: 1
 
-  proc runTestCommand(args: seq[string], nojit: bool): int =
+  proc runTestCommand(args: seq[string]): int =
     ## `dfkup test` runs tests/**/*.test.kup; `dfkup test <file>`
     ## runs the given test file.
     if args.len == 0:
@@ -376,7 +436,7 @@ when isMainModule and not defined(napibuild):
         else:
           echo errPrefix() & " no test files found (tests/**/*.test.kup)"
         return 1
-      return runTestFiles(files, nojit)
+      return runTestFiles(files)
     var files: seq[string] = @[]
     for a in args:
       let f = resolveTestArg(a)
@@ -384,7 +444,7 @@ when isMainModule and not defined(napibuild):
         echo errPrefix() & " test file not found: `" & a & "`"
         return 1
       files.add(f)
-    return runTestFiles(files, nojit)
+    return runTestFiles(files)
 
   proc runConf(command: string): int =
     ## Run a config file, optionally executing one configured command.
@@ -516,7 +576,6 @@ when isMainModule and not defined(napibuild):
   proc main(): int =
     var command = ""
     var positionals: seq[string] = @[]
-    var nojit = false
     var dumptree = false
     var showHelp = false
     var showVersion = false
@@ -536,8 +595,6 @@ when isMainModule and not defined(napibuild):
           showHelp = true
         of "version":
           showVersion = true
-        of "nojit":
-          nojit = val notin ["false", "0"]
         of "dumptree":
           dumptree = val notin ["false", "0"]
         of "url":
@@ -570,7 +627,7 @@ when isMainModule and not defined(napibuild):
         echo errPrefix() & " only one script allowed"
         printHelp()
         return 1
-      return runScriptFile(positionals[0], nojit)
+      return runScriptFile(positionals[0])
     of "exec":
       # execute dfkup code inline
       let code = positionals.join(" ")
@@ -596,14 +653,14 @@ when isMainModule and not defined(napibuild):
       return runConf(confCommand)
     of "test":
       # test runner over tests/**/*.test.kup
-      return runTestCommand(positionals, nojit)
+      return runTestCommand(positionals)
     of "pkg":
       # package management on the ~/.dfkup home
       return runPkg(positionals, pkgUrl, pkgYes)
     else:
       # default command: a bare script path runs like `run <script>`
       if positionals.len == 0 and fileExists(command):
-        return runScriptFile(command, nojit)
+        return runScriptFile(command)
       echo errPrefix() & " unknown command `" & command & "`"
       printHelp()
       return 1

@@ -10,9 +10,13 @@
 ## Built on Nim's `std/times`: a `date` value is an `int64` epoch
 ## timestamp (seconds since 1970-01-01 00:00:00 UTC).
 
+import ../transformers
 import std/[strutils, times]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 proc toTime(t: int64): Time =
   fromUnix(t)
@@ -20,24 +24,22 @@ proc toTime(t: int64): Time =
 proc toDt(t: int64): DateTime =
   toTime(t).inZone(local())
 
-proc initDate*(script: Script, module: Module) =
+proc initDate*(script: Script, module: Module, p: VmProcess) =
+
 
   #
   # Now
   #
 
-  script.addProc(module, "now", returnTy = ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
+  add("now", @[], ttyInt, proc (rt: Runtime, args: StackView, argc: int): Value =
       result = initValue(getTime().toUnix())
   )
 
-  script.addProc(module, "nowMs", returnTy = ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
+  add("nowMs", @[], ttyInt, proc (rt: Runtime, args: StackView, argc: int): Value =
       result = initValue(int64(getTime().toUnixFloat() * 1000.0))
   )
 
-  script.addProc(module, "epochTime", returnTy = ttyFloat,
-    impl = proc (args: StackView, argc: int): Value =
+  add("epochTime", @[], ttyFloat, proc (rt: Runtime, args: StackView, argc: int): Value =
       result = initValue(getTime().toUnixFloat())
   )
 
@@ -45,19 +47,19 @@ proc initDate*(script: Script, module: Module) =
   # Construction
   #
 
-  script.addProc(module, "dateTime",
+  add("dateTime",
     @[paramDef("year", ttyInt), paramDef("month", ttyInt),
       paramDef("day", ttyInt),
       paramDef("hour", ttyInt, initValue(0)),
       paramDef("minute", ttyInt, initValue(0)),
       paramDef("second", ttyInt, initValue(0))], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let y = int(args[0].intVal)
-      let m = int(args[1].intVal)
-      let d = int(args[2].intVal)
-      let h = int(args[3].intVal)
-      let mi = int(args[4].intVal)
-      let s = int(args[5].intVal)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let y = int(intVal64(args[0]))
+      let m = int(intVal64(args[1]))
+      let d = int(intVal64(args[2]))
+      let h = int(intVal64(args[3]))
+      let mi = int(intVal64(args[4]))
+      let s = int(intVal64(args[5]))
       let dt = dateTime(y, Month(m), d, h, mi, s, zone = local())
       result = initValue(dt.toTime().toUnix())
   )
@@ -66,45 +68,45 @@ proc initDate*(script: Script, module: Module) =
   # Formatting / parsing
   #
 
-  script.addProc(module, "format",
+  add("format",
     @[paramDef("t", ttyInt),
-      paramDef("fmt", ttyString, initValue("yyyy-MM-dd HH:mm:ss"))],
+      paramDef("fmt", ttyString, newStr(p.session.rt, "yyyy-MM-dd HH:mm:ss"))],
     ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let t = args[0].intVal
-      let fmt = strFlat(args[1])
-      result = initValue(toTime(t).format(fmt, local()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let t = intVal64(args[0])
+      let fmt = strVal(args[1])
+      result = newStr(rt, toTime(t).format(fmt, local()))
   )
 
-  script.addProc(module, "formatUtc",
+  add("formatUtc",
     @[paramDef("t", ttyInt),
-      paramDef("fmt", ttyString, initValue("yyyy-MM-dd HH:mm:ss"))],
+      paramDef("fmt", ttyString, newStr(p.session.rt, "yyyy-MM-dd HH:mm:ss"))],
     ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let t = args[0].intVal
-      let fmt = strFlat(args[1])
-      result = initValue(toTime(t).format(fmt, utc()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let t = intVal64(args[0])
+      let fmt = strVal(args[1])
+      result = newStr(rt, toTime(t).format(fmt, utc()))
   )
 
-  script.addProc(module, "toIso", @[paramDef("t", ttyInt)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(toTime(args[0].intVal).format("yyyy-MM-dd'T'HH:mm:ss", utc()) & "Z")
+  add("toIso", @[paramDef("t", ttyInt)], ttyString,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, toTime(intVal64(args[0])).format("yyyy-MM-dd'T'HH:mm:ss", utc()) & "Z")
   )
 
-  script.addProc(module, "parse",
+  add("parse",
     @[paramDef("s", ttyString), paramDef("fmt", ttyString)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let s = strFlat(args[0])
-      let fmt = strFlat(args[1])
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let s = strVal(args[0])
+      let fmt = strVal(args[1])
       let dt = parse(s, fmt, local())
       result = initValue(dt.toTime().toUnix())
   )
 
-  script.addProc(module, "parseUtc",
+  add("parseUtc",
     @[paramDef("s", ttyString), paramDef("fmt", ttyString)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let s = strFlat(args[0])
-      let fmt = strFlat(args[1])
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let s = strVal(args[0])
+      let fmt = strVal(args[1])
       let dt = parse(s, fmt, utc())
       result = initValue(dt.toTime().toUnix())
   )
@@ -113,89 +115,89 @@ proc initDate*(script: Script, module: Module) =
   # Components (local time)
   #
 
-  script.addProc(module, "year", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).year))
+  add("year", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).year))
   )
 
-  script.addProc(module, "month", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).month.ord))
+  add("month", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).month.ord))
   )
 
-  script.addProc(module, "day", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).monthday))
+  add("day", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).monthday))
   )
 
-  script.addProc(module, "hour", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).hour))
+  add("hour", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).hour))
   )
 
-  script.addProc(module, "minute", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).minute))
+  add("minute", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).minute))
   )
 
-  script.addProc(module, "second", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).second))
+  add("second", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).second))
   )
 
-  script.addProc(module, "weekday", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).weekday.ord))
+  add("weekday", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).weekday.ord))
   )
 
-  script.addProc(module, "yearday", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(toDt(args[0].intVal).yearday))
+  add("yearday", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(toDt(intVal64(args[0])).yearday))
   )
 
-  script.addProc(module, "monthName", @[paramDef("t", ttyInt)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($toDt(args[0].intVal).month)
+  add("monthName", @[paramDef("t", ttyInt)], ttyString,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $toDt(intVal64(args[0])).month)
   )
 
-  script.addProc(module, "weekdayName", @[paramDef("t", ttyInt)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($toDt(args[0].intVal).weekday)
+  add("weekdayName", @[paramDef("t", ttyInt)], ttyString,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $toDt(intVal64(args[0])).weekday)
   )
 
   #
   # Predicates / helpers
   #
 
-  script.addProc(module, "isLeapYear", @[paramDef("year", ttyInt)], ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(isLeapYear(int(args[0].intVal)))
+  add("isLeapYear", @[paramDef("year", ttyInt)], ttyBool,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(isLeapYear(int(intVal64(args[0]))))
   )
 
-  script.addProc(module, "daysInMonth",
+  add("daysInMonth",
     @[paramDef("year", ttyInt), paramDef("month", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(int64(getDaysInMonth(Month(int(args[1].intVal)),
-        int(args[0].intVal))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(int64(getDaysInMonth(Month(int(intVal64(args[1]))),
+        int(intVal64(args[0])))))
   )
 
-  script.addProc(module, "startOfDay", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let dt = toDt(args[0].intVal)
+  add("startOfDay", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let dt = toDt(intVal64(args[0]))
       let s = dateTime(dt.year, dt.month, dt.monthday, 0, 0, 0, zone = local())
       result = initValue(s.toTime().toUnix())
   )
 
-  script.addProc(module, "startOfMonth", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let dt = toDt(args[0].intVal)
+  add("startOfMonth", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let dt = toDt(intVal64(args[0]))
       let s = dateTime(dt.year, dt.month, 1, 0, 0, 0, zone = local())
       result = initValue(s.toTime().toUnix())
   )
 
-  script.addProc(module, "startOfYear", @[paramDef("t", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let dt = toDt(args[0].intVal)
+  add("startOfYear", @[paramDef("t", ttyInt)], ttyInt,
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let dt = toDt(intVal64(args[0]))
       let s = dateTime(dt.year, mJan, 1, 0, 0, 0, zone = local())
       result = initValue(s.toTime().toUnix())
   )
@@ -204,56 +206,56 @@ proc initDate*(script: Script, module: Module) =
   # Arithmetic
   #
 
-  script.addProc(module, "addSeconds",
+  add("addSeconds",
     @[paramDef("t", ttyInt), paramDef("n", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].intVal + args[1].intVal)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(intVal64(args[0]) + intVal64(args[1]))
   )
 
-  script.addProc(module, "addMinutes",
+  add("addMinutes",
     @[paramDef("t", ttyInt), paramDef("n", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].intVal + args[1].intVal * 60)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(intVal64(args[0]) + intVal64(args[1]) * 60)
   )
 
-  script.addProc(module, "addHours",
+  add("addHours",
     @[paramDef("t", ttyInt), paramDef("n", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].intVal + args[1].intVal * 3600)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(intVal64(args[0]) + intVal64(args[1]) * 3600)
   )
 
-  script.addProc(module, "addDays",
+  add("addDays",
     @[paramDef("t", ttyInt), paramDef("n", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].intVal + args[1].intVal * 86400)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(intVal64(args[0]) + intVal64(args[1]) * 86400)
   )
 
-  script.addProc(module, "addMonths",
+  add("addMonths",
     @[paramDef("t", ttyInt), paramDef("n", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let dt = toDt(args[0].intVal)
-      let ti = initTimeInterval(months = int(args[1].intVal))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let dt = toDt(intVal64(args[0]))
+      let ti = initTimeInterval(months = int(intVal64(args[1])))
       let ndt = dt + ti
       result = initValue(ndt.toTime().toUnix())
   )
 
-  script.addProc(module, "addYears",
+  add("addYears",
     @[paramDef("t", ttyInt), paramDef("n", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let dt = toDt(args[0].intVal)
-      let ti = initTimeInterval(years = int(args[1].intVal))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let dt = toDt(intVal64(args[0]))
+      let ti = initTimeInterval(years = int(intVal64(args[1])))
       let ndt = dt + ti
       result = initValue(ndt.toTime().toUnix())
   )
 
-  script.addProc(module, "diff",
+  add("diff",
     @[paramDef("a", ttyInt), paramDef("b", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].intVal - args[1].intVal)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(intVal64(args[0]) - intVal64(args[1]))
   )
 
-  script.addProc(module, "diffDays",
+  add("diffDays",
     @[paramDef("a", ttyInt), paramDef("b", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue((args[0].intVal - args[1].intVal) div 86400)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue((intVal64(args[0]) - intVal64(args[1])) div 86400)
   )

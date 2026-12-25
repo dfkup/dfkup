@@ -10,41 +10,43 @@
 import std/[strutils]
 import pkg/openparser/diff
 import pkg/openparser/diff/render
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initDiff*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "diffUnified",
+proc initDiff*(script: Script, module: Module, p: VmProcess) =
+  discard p
+
+
+  add("diffUnified",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let d = diff(strFlat(args[0]), strFlat(args[1]))
-      result = initValue(renderUnified(d))
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let d = diff(strVal(args[0]), strVal(args[1]))
+      newStr(rt, renderUnified(d)))
 
-  script.addProc(module, "diffFile",
+  add("diffFile",
     @[paramDef("pathA", ttyString), paramDef("pathB", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let d = diffFile(strFlat(args[0]), strFlat(args[1]))
-      result = initValue(renderUnified(d))
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let d = diffFile(strVal(args[0]), strVal(args[1]))
+      newStr(rt, renderUnified(d)))
 
-  script.addProc(module, "sameText",
+  add("sameText",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(sameText(strFlat(args[0]), strFlat(args[1])))
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(sameText(strVal(args[0]), strVal(args[1]))))
 
-  script.addProc(module, "diffStats",
+  add("diffStats",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let st = diffStats(strFlat(args[0]), strFlat(args[1]))
-      result = initValue("added=" & $st.added & " removed=" & $st.removed & " changed=" & $st.changed)
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let st = diffStats(strVal(args[0]), strVal(args[1]))
+      newStr(rt, "added=" & $st.added & " removed=" & $st.removed &
+        " changed=" & $st.changed))
 
-  script.addProc(module, "diffSummary",
+  add("diffSummary",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let d = diff(strFlat(args[0]), strFlat(args[1]))
-      result = initValue(renderSummary(d))
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let d = diff(strVal(args[0]), strVal(args[1]))
+      newStr(rt, renderSummary(d)))

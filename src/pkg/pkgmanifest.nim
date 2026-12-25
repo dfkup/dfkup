@@ -33,7 +33,7 @@
 ## from unit tests under default flags.
 
 import std/[json, options, strutils, tables]
-import pkg/vancode/interpreter/ast
+import pkg/vancode/frontend/ast
 import pkg/datpkgr/types
 # transformers extends vancode's NodeKind (nkEnumDef...); parser.nim needs
 # the extension registered, so this must come before the parser import.

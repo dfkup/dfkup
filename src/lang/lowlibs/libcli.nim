@@ -5,42 +5,74 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import std/[cmdline, parseopt, json]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import std/[cmdline, parseopt]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initCliLib*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "paramCount", @[], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(paramCount().int64))
+proc initCliLib*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
-  script.addProc(module, "paramStr", @[paramDef("n", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(paramStr(args[0].intVal.int)))
 
-  script.addProc(module, "commandLineArgs", @[], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      var arr = newJArray()
-      for i in 1..paramCount():
-        arr.add(newJString(paramStr(i)))
-      result = initValue(arr))
+  add("paramCount", @[], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(int64(paramCount())))
 
-  script.addProc(module, "parseOpt", @[], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      var p = initOptParser()
-      var positional = newJArray()
-      var options = newJObject()
-      for kind, key, val in getopt(p):
+  add("paramStr", @[paramDef("n", ttyInt)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, paramStr(int(intVal64(args[0])))))
+
+  add("commandLineArgs", @[], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newArr(rt, paramCount())
+      discard pushRoot(rt, result)
+      for i in 1 .. paramCount():
+        let av = newStr(rt, paramStr(i))
+        discard pushRoot(rt, av)
+        arrayPush(result, av)
+        discard popRoot(rt)
+      discard popRoot(rt))
+
+  add("parseOpt", @[], ttyAny,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      var positional = newArr(rt)
+      var options = newObj(rt)
+      discard pushRoot(rt, positional)
+      discard pushRoot(rt, options)
+      var p2 = initOptParser()
+      for kind, key, val in getopt(p2):
         case kind
         of cmdEnd: break
         of cmdArgument:
-          positional.add(newJString(key))
+          let kv = newStr(rt, key)
+          discard pushRoot(rt, kv)
+          arrayPush(positional, kv)
+          discard popRoot(rt)
         of cmdLongOption:
-          options[key] = newJString(val)
+          let ov = newStr(rt, val)
+          discard pushRoot(rt, ov)
+          options = objSet(rt, options, key, ov)
+          discard popRoot(rt)
+          discard pushRoot(rt, options)
         of cmdShortOption:
-          options[$key] = newJString(val)
-      var resultObj = newJObject()
-      resultObj["args"] = positional
-      resultObj["opts"] = options
-      result = initValue(resultObj))
+          let ov = newStr(rt, val)
+          discard pushRoot(rt, ov)
+          options = objSet(rt, options, $key, ov)
+          discard popRoot(rt)
+          discard pushRoot(rt, options)
+      var resultObj = newObj(rt)
+      discard pushRoot(rt, resultObj)
+      discard pushRoot(rt, positional)
+      resultObj = objSet(rt, resultObj, "args", positional)
+      discard popRoot(rt)
+      discard pushRoot(rt, resultObj)
+      discard pushRoot(rt, options)
+      resultObj = objSet(rt, resultObj, "opts", options)
+      discard popRoot(rt)
+      discard popRoot(rt)
+      discard popRoot(rt)
+      discard popRoot(rt)
+      resultObj)

@@ -4,184 +4,190 @@
 #          Made by Humans from OpenPeeps
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
+#
+# Ported to the new backend: JSON values are plain object/array cells
+# (valuebridge jsonToValue/valueToJson). `ttyJson` remains the declared
+# return kind for compatibility with script type annotations.
 
-import std/json
-import std/strutils
+import std/[json, strutils]
 import pkg/openparser/json as opjson
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initJson*(script: Script, module: Module) =
-  ## This is a low-level procedure for initializing JSON module
+import ../valuebridge
+import ../vmprocess
+
+proc kindName(v: Value): string =
+  if isStringVal(v):
+    "JString"
+  elif isInt32(v):
+    "JInt"
+  elif isDouble(v):
+    "JFloat"
+  elif isBool(v):
+    "JBool"
+  elif isArrayVal(v):
+    "JArray"
+  elif isObjectVal(v):
+    "JObject"
+  else:
+    "JNull"
+
+proc scalarText(rt: Runtime, v: Value): string =
+  ## join() element rendering (old libjson joiner semantics).
+  if isStringVal(v):
+    strVal(v)
+  elif isInt32(v):
+    $asInt32(v)
+  elif isDouble(v):
+    $asDouble(v)
+  elif isBool(v):
+    if asBool(v): "true" else: "false"
+  elif isNull(v) or isUndefined(v):
+    "null"
+  else:
+    ""
+
+proc initJson*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
   script.addProc(module, "parseJson", @[paramDef("s", ttyString)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(fromJson(strFlat(args[0]))))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, opjson.fromJson(strVal(args[0]))))
 
   script.addProc(module, "dumpJson", @[paramDef("v", ttyJson)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(opjson.toJson(args[0].jsonVal)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, opjson.toJson(valueToJson(rt, args[0]))))
 
   script.addProc(module, "toJson", @[paramDef("v", ttyAny)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let v = args[0]
-      case v.typeId
-      of tyNil:
-        result = initValue(newJNull())
-      of tyBool:
-        result = initValue(newJBool(v.boolVal))
-      of tyInt:
-        result = initValue(newJInt(v.intVal))
-      of tyFloat:
-        result = initValue(newJFloat(v.floatVal))
-      of tyString:
-        result = initValue(newJString(strFlat(v)))
-      of tyJsonStorage:
-        result = v
-      of tyArrayObject:
-        var arr = newJArray()
-        for vs in v.objectVal.fields:
-          let elem = vs.toValue
-          case elem.typeId
-          of tyNil: arr.add(newJNull())
-          of tyBool: arr.add(newJBool(elem.boolVal))
-          of tyInt: arr.add(newJInt(elem.intVal))
-          of tyFloat: arr.add(newJFloat(elem.floatVal))
-          of tyString: arr.add(newJString(strFlat(elem)))
-          of tyJsonStorage: arr.add(elem.jsonVal)
-          else: arr.add(newJString($elem))
-        result = initValue(arr)
-      of tyPointer:
-        # convert pointer to string representation
-        result = initValue(newJString($v))
-      of tyProc:
-        result = initValue(newJString("proc<" & $v.procVal.procId & ":" & v.procVal.procScript & ">"))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if isFunctionVal(args[0]):
+        newStr(rt, "<proc>")
       else:
-        result = initValue(newJString($v)))
+        args[0])
 
   script.addProc(module, "pretty", @[paramDef("v", ttyJson)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(json.pretty(args[0].jsonVal)))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, pretty(valueToJson(rt, args[0]))))
 
   script.addProc(module, "keys", @[paramDef("obj", ttyJson)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      if args[0].jsonVal.kind == JObject:
-        var arr = newJArray()
-        for k, _ in args[0].jsonVal.pairs:
-          arr.add(newJString(k))
-        result = initValue(arr)
-      else:
-        result = initValue(newJArray()))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newArr(rt)
+      if isObjectVal(args[0]):
+        discard pushRoot(rt, result)
+        for key in objKeys(rt, args[0]):
+          let kv = newStr(rt, key)
+          discard pushRoot(rt, kv)
+          arrayPush(result, kv)
+          discard popRoot(rt)
+        discard popRoot(rt))
 
   script.addProc(module, "values", @[paramDef("obj", ttyJson)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      if args[0].jsonVal.kind == JObject:
-        var arr = newJArray()
-        for _, v in args[0].jsonVal.pairs:
-          arr.add(v)
-        result = initValue(arr)
-      else:
-        result = initValue(newJArray()))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newArr(rt)
+      if isObjectVal(args[0]):
+        discard pushRoot(rt, result)
+        for key in objKeys(rt, args[0]):
+          let (val, found) = objGetOwn(rt, args[0], key)
+          if found:
+            discard pushRoot(rt, val)
+            arrayPush(result, val)
+            discard popRoot(rt)
+        discard popRoot(rt))
 
-  script.addProc(module, "join", @[paramDef("arr", ttyJson), paramDef("sep", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue("")
-      let sep = strFlat(args[1])
-      let joiner = proc(v: JsonNode): string =
-        case v.kind
-        of JString: v.getStr()
-        of JInt: $v.getInt()
-        of JFloat: $v.getFloat()
-        of JBool: $v.getBool()
-        of JNull: "null"
-        else: ""
-      for i, v in args[0].jsonVal.elems:
-        result = initValue(strFlat(result) & joiner(v))
-        if i < args[0].jsonVal.elems.len - 1:
-          result = initValue(strFlat(result) & sep))
+  script.addProc(module, "join", @[paramDef("arr", ttyJson),
+      paramDef("sep", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let sep = strVal(args[1])
+      var parts: seq[string] = @[]
+      if isArrayVal(args[0]):
+        for i in 0 ..< arrLen(args[0]):
+          parts.add(scalarText(rt, arrElem(args[0], i)))
+      newStr(rt, parts.join(sep)))
 
   script.addProc(module, "get", @[paramDef("obj", ttyJson),
       paramDef("key", ttyString),
-      paramDef("default", ttyJson, initValue(newJNull()))], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      if args[0].jsonVal.kind == JObject and args[0].jsonVal.hasKey(strFlat(args[1])):
-        result = initValue(args[0].jsonVal[strFlat(args[1])])
-      else:
-        result = args[2])
+      paramDef("default", ttyJson, nullValue())], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if isObjectVal(args[0]):
+        let (val, found) = objGetOwn(rt, args[0], strVal(args[1]))
+        if found:
+          return val
+      if argc > 2: args[2] else: nullValue())
 
   script.addProc(module, "get", @[paramDef("obj", ttyJson),
       paramDef("key", ttyString),
       paramDef("default", ttyString)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      if args[0].jsonVal.kind == JObject and args[0].jsonVal.hasKey(strFlat(args[1])):
-        result = initValue(args[0].jsonVal[strFlat(args[1])])
-      else:
-        result = initValue(newJString(strFlat(args[2]))))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if isObjectVal(args[0]):
+        let (val, found) = objGetOwn(rt, args[0], strVal(args[1]))
+        if found:
+          return val
+      if argc > 2: newStr(rt, strVal(args[2])) else: nullValue())
 
   script.addProc(module, "getStr", @[paramDef("v", ttyJson)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      let j = args[0].jsonVal
-      if j.kind == JString:
-        result = initValue(j.getStr())
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if isStringVal(args[0]):
+        newStr(rt, strVal(args[0]))
       else:
-        result = initValue($j))
+        newStr(rt, displayValue(rt, args[0])))
 
   script.addProc(module, "getInt", @[paramDef("v", ttyJson)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      case args[0].jsonVal.kind
-      of JInt:
-        result = initValue(args[0].jsonVal.getInt().int64)
-      of JFloat:
-        result = initValue(args[0].jsonVal.getFloat().int64)
-      of JBool:
-        result = initValue(if args[0].jsonVal.getBool(): 1'i64 else: 0'i64)
-      of JString:
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let v = args[0]
+      if isInt32(v):
+        newInt(int64(asInt32(v)))
+      elif isDouble(v):
+        newInt(int64(asDouble(v)))
+      elif isBool(v):
+        newInt(if asBool(v): 1'i64 else: 0'i64)
+      elif isStringVal(v):
         try:
-          result = initValue(parseBiggestInt(args[0].jsonVal.getStr()))
+          newInt(parseBiggestInt(strVal(v)))
         except ValueError:
-          raise newException(ValueError, "cannot convert JSON string to int: \"" &
-            args[0].jsonVal.getStr() & "\"")
+          raise newException(ValueError,
+            "cannot convert JSON string to int: \"" & strVal(v) & "\"")
       else:
         raise newException(ValueError, "cannot convert JSON " &
-          $args[0].jsonVal.kind & " to int"))
+          kindName(v) & " to int"))
 
   script.addProc(module, "getFloat", @[paramDef("v", ttyJson)], ttyFloat,
-    proc (args: StackView, argc: int): Value =
-      case args[0].jsonVal.kind
-      of JFloat:
-        result = initValue(args[0].jsonVal.getFloat())
-      of JInt:
-        result = initValue(args[0].jsonVal.getInt().float64)
-      of JBool:
-        result = initValue(if args[0].jsonVal.getBool(): 1.0 else: 0.0)
-      of JString:
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let v = args[0]
+      if isDouble(v):
+        newFloat(asDouble(v))
+      elif isInt32(v):
+        newFloat(float64(asInt32(v)))
+      elif isBool(v):
+        newFloat(if asBool(v): 1.0 else: 0.0)
+      elif isStringVal(v):
         try:
-          result = initValue(parseFloat(args[0].jsonVal.getStr()))
+          newFloat(parseFloat(strVal(v)))
         except ValueError:
-          raise newException(ValueError, "cannot convert JSON string to float: \"" &
-            args[0].jsonVal.getStr() & "\"")
+          raise newException(ValueError,
+            "cannot convert JSON string to float: \"" & strVal(v) & "\"")
       else:
         raise newException(ValueError, "cannot convert JSON " &
-          $args[0].jsonVal.kind & " to float"))
+          kindName(v) & " to float"))
 
   script.addProc(module, "getBool", @[paramDef("v", ttyJson)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      case args[0].jsonVal.kind
-      of JBool:
-        result = initValue(args[0].jsonVal.getBool())
-      of JInt:
-        result = initValue(args[0].jsonVal.getInt() != 0)
-      of JFloat:
-        result = initValue(args[0].jsonVal.getFloat() != 0.0)
-      of JString:
-        case args[0].jsonVal.getStr()
-        of "true": result = initValue(true)
-        of "false": result = initValue(false)
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let v = args[0]
+      if isBool(v):
+        newBool(asBool(v))
+      elif isInt32(v):
+        newBool(asInt32(v) != 0)
+      elif isDouble(v):
+        newBool(asDouble(v) != 0.0)
+      elif isStringVal(v):
+        case strVal(v)
+        of "true": newBool(true)
+        of "false": newBool(false)
         else:
-          raise newException(ValueError, "cannot convert JSON string to bool: \"" &
-            args[0].jsonVal.getStr() & "\"")
-      of JNull:
-        result = initValue(false)
+          raise newException(ValueError,
+            "cannot convert JSON string to bool: \"" & strVal(v) & "\"")
+      elif isNull(v):
+        newBool(false)
       else:
         raise newException(ValueError, "cannot convert JSON " &
-          $args[0].jsonVal.kind & " to bool"))
+          kindName(v) & " to bool"))

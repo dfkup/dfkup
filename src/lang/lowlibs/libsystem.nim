@@ -4,65 +4,23 @@
 #          Made by Humans from OpenPeeps
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
+#
+# Ported to the new vancode backend: host procs are
+# `ForeignProc(rt, args, argc): Value` registered with the friendly
+# `addProc`; values move through `lang/valuebridge`. The inline
+# `range`/`items` iterators of the old implementation are gone: the
+# parser desugars `for` loops (see parser.desugarForLoop).
 
-import std/[json, os, options, strutils, tables]
+import std/[os, strutils]
 when not defined(wasm):
   import std/[osproc, envvars]
-import pkg/vancode/interpreter/[ast, codegen, chunk, sym, value, vm]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/[instr, value]
+import pkg/vancode/frontend/[ast, symbols]
+
 when not defined(wasm):
-  import ../sysinfo as sys
-
-import pkg/openparser/json
-
-import ../compileutils
-export compileutils
-
-const InlineCode* = """
-iterator range*(min: int, max: int): int =
-  var i = min
-  if i >= max:
-    yield min
-  else:
-    while i <= max:
-      yield i
-      i = i + 1
-
-iterator items*(data: json): json =
-  var i = 0
-  let total = len(data)
-  while i < total:
-    yield data[i]
-    i = i + 1
-
-iterator items*(data: array[string]): string =
-  var i = 0
-  let total = len(data)
-  while i < total:
-    yield data[i]
-    i = i + 1
-
-iterator items*(data: array[int]): int =
-  var i = 0
-  let total = len(data)
-  while i < total:
-    yield data[i]
-    i = i + 1
-
-iterator items*(data: array[float]): float =
-  var i = 0
-  let total = len(data)
-  while i < total:
-    yield data[i]
-    i = i + 1
-
-iterator items*(data: array[bool]): bool =
-  var i = 0
-  let total = len(data)
-  while i < total:
-    yield data[i]
-    i = i + 1
-"""
+  import ../sysinfo as sysinfoMod
+import ../valuebridge
+import ../vmprocess
 
 when defined(wasm):
   var wasmEchoBuf* {.global.}: string
@@ -76,464 +34,383 @@ else:
   template sysEcho(s: string) =
     echo s
 
-proc initSystem*(script: Script, module: Module) =
+proc strArg(args: StackView, i: int): string {.inline.} =
+  strVal(args[i])
+
+proc lenOf(rt: Runtime, v: Value): int64 =
+  if isStringVal(v):
+    return int64(strByteLen(rt, v))
+  if isArrayVal(v):
+    return int64(arrLen(v))
+  if isObjectVal(v):
+    return int64(objKeys(rt, v).len)
+  0
+
+proc initSystem*(script: Script, module: Module, p: VmProcess) =
   module.initSystemTypes()
-  script.initSystemOps(module)
 
-  # `$expr` renders any value as a string.
-  script.addProc(module, "toStr", @[paramDef("v", ttyAny)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($args[0]))
 
-  script.addProc(module, "echo", @[paramDef("x", ttyString)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      if likely(args[0].typeId == tyString):
-        sysEcho(strFlat(args[0]))
-      else:
-        sysEcho("<nil>")
-    )
+  # echo/toStr register as RAW overloads (individual host ids): the
+  # friendly trampoline re-dispatches by runtime kind, where an
+  # integral double prefers the int candidate over float — wrong for
+  # statically-float expressions like `echo f` with f: float = 3.0.
+  proc rawStr(rt: Runtime, v: Value): Value {.inline.} =
+    newStr(rt, strVal(v))
+  proc rawInt(rt: Runtime, v: Value): Value {.inline.} =
+    newInt(intVal64(v))
+  proc rawFloat(rt: Runtime, v: Value): Value {.inline.} =
+    newFloat(floatVal64(v))
+  proc rawBool(rt: Runtime, v: Value): Value {.inline.} =
+    newBool(boolValB(v))
+  proc rawAny(rt: Runtime, v: Value): Value {.inline.} =
+    newStr(rt, displayValue(rt, v))
 
-  script.addProc(module, "echo", @[paramDef("x", ttyInt)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      sysEcho($args[0].intVal))
+  template rawAdd(name: string, kind: TypeKind, ret: TypeKind,
+      fn: untyped) =
+    let impl: HostProcImpl =
+      proc (rtp: pointer, hargs: ptr UncheckedArray[Value],
+          hargc: int32, outValue: ptr Value): cint {.closure.} =
+        discard hargc
+        outValue[] = fn(cast[Runtime](rtp), hargs[0])
+        hostCallHandled
+    discard script.addProc(module, name,
+      @[paramDef("x", kind)], ret, impl)
 
-  script.addProc(module, "echo", @[paramDef("x", ttyFloat)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      sysEcho($args[0].floatVal))
+  template echoAdd(kind: TypeKind, fn: untyped) =
+    let impl: HostProcImpl =
+      proc (rtp: pointer, hargs: ptr UncheckedArray[Value],
+          hargc: int32, outValue: ptr Value): cint {.closure.} =
+        discard hargc
+        fn(cast[Runtime](rtp), hargs[0])
+        outValue[] = emptyValue()
+        hostCallHandled
+    discard script.addProc(module, "echo",
+      @[paramDef("x", kind)], ttyVoid, impl)
 
-  script.addProc(module, "echo", @[paramDef("x", ttyBool)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      sysEcho($args[0].boolVal))
+  echoAdd(ttyString, proc (rt: Runtime, v: Value) = sysEcho(strVal(v)))
+  echoAdd(ttyInt, proc (rt: Runtime, v: Value) = sysEcho($intVal64(v)))
+  echoAdd(ttyFloat, proc (rt: Runtime, v: Value) = sysEcho($floatVal64(v)))
+  echoAdd(ttyBool, proc (rt: Runtime, v: Value) =
+    sysEcho(if boolValB(v): "true" else: "false"))
+  echoAdd(ttyAny, proc (rt: Runtime, v: Value) =
+    sysEcho(displayValue(rt, v)))
+  rawAdd("toStr", ttyAny, ttyString, rawAny)
+  rawAdd("toStr", ttyInt, ttyString,
+    proc (rt: Runtime, v: Value): Value = newStr(rt, $intVal64(v)))
+  rawAdd("toStr", ttyFloat, ttyString,
+    proc (rt: Runtime, v: Value): Value = newStr(rt, $floatVal64(v)))
+  rawAdd("toStr", ttyBool, ttyString,
+    proc (rt: Runtime, v: Value): Value =
+      newStr(rt, if boolValB(v): "true" else: "false"))
 
-  script.addProc(module, "echo", @[paramDef("x", ttyNil)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      sysEcho("nil"))
+  add("assert", @[paramDef("x", ttyBool)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if not boolValB(args[0]):
+        raise newException(ValueError, "assertion failed")
+      emptyValue())
 
-  script.addProc(module, "echo", @[paramDef("x", ttyJson)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      let j = args[0].jsonVal
-      if j.kind == JString:
-        sysEcho(j.getStr())
-      else:
-        sysEcho($j))
-
-  script.addProc(module, "echo", @[paramDef("x", ttyPointer)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      sysEcho($args[0]))
-
-  script.addProc(module, "echo", @[paramDef("x", ttyArray)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      var vs = newSeq[Value](args[0].objectVal.fields.len)
-      for i, f in args[0].objectVal.fields: vs[i] = f.toValue
-      sysEcho(toJson(vs))
-  )
-
-  script.addProc(module, "echo", @[paramDef("x", ttyObject)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      sysEcho(toJsonStr(args[0]))
-      # var obj = newJObject()
-      # for i, f in args[0].objectVal.fields: echo f
-  )
-
-  script.addProc(module, "assert", @[paramDef("x", ttyBool)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      if not args[0].boolVal:
-        raise newException(ValueError, "assertion failed"))
-
-  #
-  # OS constants
-  #
   script.addVar(module, "windows", ttyBool, initValue(hostOS == "windows"))
   script.addVar(module, "linux", ttyBool, initValue(hostOS == "linux"))
   script.addVar(module, "osx", ttyBool, initValue(hostOS == "macosx"))
 
-  script.addProc(module, "&", @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]) & strFlat(args[1])))
+  add("&", @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, strArg(args, 0) & strArg(args, 1)))
 
   when not defined(wasm):
-    #
-    # File operations
-    #
-    script.addProc(module, "fileExists", @[paramDef("path", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.fileExists(strFlat(args[0]))))
+    add("fileExists", @[paramDef("path", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newBool(os.fileExists(strArg(args, 0))))
+    add("dirExists", @[paramDef("path", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newBool(os.dirExists(strArg(args, 0))))
+    add("readFile", @[paramDef("path", ttyString)], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, readFile(strArg(args, 0))))
+    add("writeFile", @[paramDef("path", ttyString),
+        paramDef("content", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        writeFile(strArg(args, 0), strArg(args, 1))
+        emptyValue())
+    add("copyFile", @[paramDef("src", ttyString),
+        paramDef("dest", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        os.copyFile(strArg(args, 0), strArg(args, 1))
+        emptyValue())
+    add("moveFile", @[paramDef("src", ttyString),
+        paramDef("dest", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        os.moveFile(strArg(args, 0), strArg(args, 1))
+        emptyValue())
+    add("removeFile", @[paramDef("path", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        os.removeFile(strArg(args, 0))
+        emptyValue())
+    add("createDir", @[paramDef("path", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        os.createDir(strArg(args, 0))
+        emptyValue())
+    add("removeDir", @[paramDef("path", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        os.removeDir(strArg(args, 0))
+        emptyValue())
 
-    script.addProc(module, "dirExists", @[paramDef("path", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.dirExists(strFlat(args[0]))))
+    add("listDir", @[paramDef("path", ttyString)], ttyAny,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        result = newArr(rt)
+        discard pushRoot(rt, result)
+        for kind, name in os.walkDir(strArg(args, 0)):
+          var entry = newObj(rt)
+          discard pushRoot(rt, entry)
+          let kindV = newStr(rt, $kind)
+          discard pushRoot(rt, kindV)
+          entry = objSet(rt, entry, "kind", kindV)
+          discard pushRoot(rt, entry)
+          let nameV = newStr(rt, name)
+          discard pushRoot(rt, nameV)
+          entry = objSet(rt, entry, "name", nameV)
+          discard popRoot(rt)
+          discard popRoot(rt)
+          discard pushRoot(rt, entry)
+          arrayPush(result, entry)
+          discard popRoot(rt)
+        discard popRoot(rt))
 
-    script.addProc(module, "readFile", @[paramDef("path", ttyString)], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(readFile(strFlat(args[0]))))
+    add("ls", @[paramDef("path", ttyString)], ttyAny,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        result = newArr(rt)
+        discard pushRoot(rt, result)
+        for kind, name in os.walkDir(strArg(args, 0)):
+          discard kind
+          let nv = newStr(rt, name)
+          discard pushRoot(rt, nv)
+          arrayPush(result, nv)
+          discard popRoot(rt)
+        discard popRoot(rt))
 
-    script.addProc(module, "writeFile", @[paramDef("path", ttyString), paramDef("content", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        writeFile(strFlat(args[0]), strFlat(args[1])))
-
-    script.addProc(module, "copyFile", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        os.copyFile(strFlat(args[0]), strFlat(args[1])))
-
-    script.addProc(module, "moveFile", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        os.moveFile(strFlat(args[0]), strFlat(args[1])))
-
-    script.addProc(module, "removeFile", @[paramDef("path", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        os.removeFile(strFlat(args[0])))
-
-    script.addProc(module, "createDir", @[paramDef("path", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        os.createDir(strFlat(args[0])))
-
-    script.addProc(module, "removeDir", @[paramDef("path", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        os.removeDir(strFlat(args[0])))
-
-    #
-    # Directory listing
-    #
-    script.addProc(module, "listDir", @[paramDef("path", ttyString)], ttyJson,
-      proc (args: StackView, argc: int): Value =
-        var arr = newJArray()
-        for kind, name in os.walkDir(strFlat(args[0])):
-          var entry = newJObject()
-          entry["kind"] = %($kind)
-          entry["name"] = %name
-          arr.add(entry)
-        result = initValue(arr))
-
-    let arrStrTy = module.sym("array").clone
-    arrStrTy.arrayTy = module.sym("string")
-
-    script.addProc(module, "ls", @[paramDef("path", ttyString)], ttyArray,
-      proc (args: StackView, argc: int): Value =
-        var names: seq[string]
-        for kind, name in os.walkDir(strFlat(args[0])):
-          names.add(name)
-        result = initArray(names.len)
-        for i, n in names:
-          result.objectVal.fields[i] = initValue(n).toStorage
-      , returnTySym = arrStrTy)
-
-    #
-    # Short utility aliases
-    #
-    script.addProc(module, "cd", @[paramDef("path", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
+    add("cd", @[paramDef("path", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
         try:
-          os.setCurrentDir(strFlat(args[0]))
-          result = initValue(true)
+          os.setCurrentDir(strArg(args, 0))
+          newBool(true)
         except:
-          result = initValue(false))
-
-    script.addProc(module, "cp", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
+          newBool(false))
+    add("cp", @[paramDef("src", ttyString),
+        paramDef("dest", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
         try:
-          os.copyFile(strFlat(args[0]), strFlat(args[1]))
-          result = initValue(true)
+          os.copyFile(strArg(args, 0), strArg(args, 1))
+          newBool(true)
         except:
-          result = initValue(false))
-
-    script.addProc(module, "mv", @[paramDef("src", ttyString), paramDef("dest", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
+          newBool(false))
+    add("mv", @[paramDef("src", ttyString),
+        paramDef("dest", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
         try:
-          os.moveFile(strFlat(args[0]), strFlat(args[1]))
-          result = initValue(true)
+          os.moveFile(strArg(args, 0), strArg(args, 1))
+          newBool(true)
         except:
-          result = initValue(false))
-
-    script.addProc(module, "rm", @[paramDef("path", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
+          newBool(false))
+    add("rm", @[paramDef("path", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
         try:
-          os.removeFile(strFlat(args[0]))
-          result = initValue(true)
+          os.removeFile(strArg(args, 0))
+          newBool(true)
         except:
           try:
-            os.removeDir(strFlat(args[0]))
-            result = initValue(true)
+            os.removeDir(strArg(args, 0))
+            newBool(true)
           except:
-            result = initValue(false))
+            newBool(false))
+    add("findExe", @[paramDef("exe", ttyString)], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.findExe(strArg(args, 0))))
+    add("pwd", @[], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.getCurrentDir()))
+    add("putEnv", @[paramDef("key", ttyString),
+        paramDef("val", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        envvars.putEnv(strArg(args, 0), strArg(args, 1))
+        emptyValue())
+    add("delEnv", @[paramDef("key", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        envvars.delEnv(strArg(args, 0))
+        emptyValue())
+    add("getCurrentDir", @[], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.getCurrentDir()))
+    add("setCurrentDir", @[paramDef("path", ttyString)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        os.setCurrentDir(strArg(args, 0))
+        emptyValue())
+    add("expandFilename", @[paramDef("path", ttyString)], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.expandFilename(strArg(args, 0))))
+    add("absolutePath", @[paramDef("path", ttyString)], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.absolutePath(strArg(args, 0))))
+    add("getEnv", @[paramDef("key", ttyString)], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.getEnv(strArg(args, 0))))
+    add("existsEnv", @[paramDef("key", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newBool(os.existsEnv(strArg(args, 0))))
+    add("getAppDir", @[], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.getAppDir()))
+    add("getAppFilename", @[], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, os.getAppFilename()))
+    add("sleep", @[paramDef("milliseconds", ttyInt)], ttyVoid,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        os.sleep(int(intVal64(args[0])))
+        emptyValue())
+    add("getCurrentProcessId", @[], ttyInt,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newInt(int64(os.getCurrentProcessId())))
+    add("getFileSize", @[paramDef("path", ttyString)], ttyInt,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newInt(int64(os.getFileSize(strArg(args, 0)))))
 
-    script.addProc(module, "findExe", @[paramDef("exe", ttyString)], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.findExe(strFlat(args[0]))))
+    block:
+      # System info: a nominal object type so dot access resolves to
+      # shape offsets in field order, exactly like a script object.
+      let stringTy = module.sym("string")
+      let intTy = module.sym("int")
+      let sysInfoTy = newObjectType(module, "SystemInfo", @[
+        (name: "osName", ty: stringTy),
+        (name: "arch", ty: stringTy),
+        (name: "cpuCores", ty: intTy),
+        (name: "cpuEndian", ty: stringTy),
+        (name: "totalMemory", ty: intTy),
+        (name: "executablePath", ty: stringTy)])
+      let impl: HostProcImpl =
+        proc (rtp: pointer, hargs: ptr UncheckedArray[Value],
+            hargc: int32, outValue: ptr Value): cint {.closure.} =
+          let rt = cast[Runtime](rtp)
+          discard hargs
+          discard hargc
+          let info = sysinfoMod.collectSystemInfo()
+          var obj = newObj(rt)
+          discard pushRoot(rt, obj)
+          template setField(name: string, val: Value) =
+            discard pushRoot(rt, val)
+            obj = objSet(rt, obj, name, val)
+            discard popRoot(rt)
+          setField("osName", newStr(rt, info.osName))
+          setField("arch", newStr(rt, info.arch))
+          setField("cpuCores", newInt(int64(info.cpuCores)))
+          setField("cpuEndian", newStr(rt, info.cpuEndian))
+          setField("totalMemory", newInt(int64(info.totalMemory)))
+          setField("executablePath", newStr(rt, info.executablePath))
+          outValue[] = obj
+          discard popRoot(rt)
+          hostCallHandled
+      discard script.addProc(module, "getSystemInfo", @[], ttyObject,
+        impl, returnTySym = sysInfoTy)
 
-    script.addProc(module, "pwd", @[], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.getCurrentDir()))
+    add("exec", @[paramDef("cmd", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newBool(osproc.execCmd(strArg(args, 0)) == 0))
+    add("execOut", @[paramDef("cmd", ttyString)], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, osproc.execCmdEx(strArg(args, 0)).output))
 
-    script.addProc(module, "putEnv", @[paramDef("key", ttyString), paramDef("val", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        envvars.putEnv(strFlat(args[0]), strFlat(args[1])))
-
-    script.addProc(module, "delEnv", @[paramDef("key", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        envvars.delEnv(strFlat(args[0])))
-
-  #
-  # Path operations
-  #
-  when not defined(wasm):
-    script.addProc(module, "getCurrentDir", @[], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.getCurrentDir()))
-
-    script.addProc(module, "setCurrentDir", @[paramDef("path", ttyString)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        os.setCurrentDir(strFlat(args[0])))
-
-  script.addProc(module, "joinPath", @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(os.joinPath(strFlat(args[0]), strFlat(args[1]))))
-
-  script.addProc(module, "parentDir", @[paramDef("path", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(os.parentDir(strFlat(args[0]))))
-
-  when not defined(wasm):
-    script.addProc(module, "expandFilename", @[paramDef("path", ttyString)], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.expandFilename(strFlat(args[0]))))
-
-    script.addProc(module, "absolutePath", @[paramDef("path", ttyString)], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.absolutePath(strFlat(args[0]))))
-
-  when not defined(wasm):
-    #
-    # Environment
-    #
-    script.addProc(module, "getEnv", @[paramDef("key", ttyString)], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.getEnv(strFlat(args[0]))))
-
-    script.addProc(module, "existsEnv", @[paramDef("key", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.existsEnv(strFlat(args[0]))))
-
-    script.addProc(module, "getAppDir", @[], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.getAppDir()))
-
-    script.addProc(module, "getAppFilename", @[], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.getAppFilename()))
-
-  when not defined(wasm):
-    #
-    # System
-    #
-    script.addProc(module, "sleep", @[paramDef("milliseconds", ttyInt)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        os.sleep(args[0].intVal.int))
-
-    script.addProc(module, "getCurrentProcessId", @[], ttyInt,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.getCurrentProcessId().int64))
-
-  when not defined(wasm):
-    #
-    # System information
-    #
-    # The return type is a real object symbol carrying `objectFields`, not the
-    # builtin `object`. dfkup is built without `features.vancode.gradualTypes`, so type
-    # checking is strict: a foreign proc returning the builtin `object` resolves
-    # to a type with no declared fields, and `info.cpuCores` would then be
-    # rejected as a non-existent field at compile time. Declaring the fields the
-    # way `genObject` does is what makes dot access resolve to an `opcGetF`
-    # index. The field order here is the runtime layout.
-    #
-    let sysInfoFields: array[6, string] = ["osName", "arch", "cpuCores",
-        "cpuEndian", "totalMemory", "executablePath"]
-    let
-      stringTy = module.sym("string")
-      intTy = module.sym("int")
-      sysInfoTy = newType(ttyObject, ast.newIdent("SystemInfo"))
-    sysInfoTy.objectId = globalTypeCounter
-    inc(globalTypeCounter)
-    for i, fieldName in sysInfoFields:
-      sysInfoTy.objectFields[fieldName] = (
-        id: i,
-        name: ast.newIdent(fieldName),
-        ty: if fieldName in ["cpuCores", "totalMemory"]: intTy else: stringTy,
-        implVal: nil
-      )
-    discard module.add(sysInfoTy, ast.newIdent("SystemInfo"))
-
-    script.addProc(module, "getSystemInfo", @[], ttyObject,
-      proc (args: StackView, argc: int): Value =
-        let info = sys.collectSystemInfo()
-        result = initObject(tyObjectStorage, sysInfoFields.len)
-        for i, fieldName in sysInfoFields:
-          result.objectVal.keys.add(fieldName)
-        result.objectVal.fields[0] = initValue(info.osName).toStorage
-        result.objectVal.fields[1] = initValue(info.arch).toStorage
-        result.objectVal.fields[2] = initValue(info.cpuCores.int64).toStorage
-        result.objectVal.fields[3] = initValue(info.cpuEndian).toStorage
-        result.objectVal.fields[4] = initValue(info.totalMemory).toStorage
-        result.objectVal.fields[5] = initValue(info.executablePath).toStorage
-      , returnTySym = sysInfoTy)
-
-  when not defined(wasm):
-    #
-    # File info
-    #
-    script.addProc(module, "getFileSize", @[paramDef("path", ttyString)], ttyInt,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(os.getFileSize(strFlat(args[0])).int64))
-
-  when not defined(wasm):
-    #
-    # Shell execution
-    #
-    script.addProc(module, "exec", @[paramDef("cmd", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(osproc.execCmd(strFlat(args[0])) == 0))
-
-    script.addProc(module, "execOut", @[paramDef("cmd", ttyString)], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(osproc.execCmdEx(strFlat(args[0])).output))
-
-    # `execShell` hands the command to the system shell, so `&&`, pipes and
-    # `$VAR` all work, unlike `exec` which execs directly. That means the command
-    # is shell-interpreted and must come from a trusted source, not user input.
-    #
-    # On Windows `startProcess` hands the command to CreateProcess verbatim
-    # (POSIX wraps it in `/bin/sh -c`), so route through COMSPEC explicitly;
-    # otherwise shell builtins like `exit` fail with "command not found".
     proc shellWrap(cmd: string): string =
       when defined(windows):
         getEnv("COMSPEC", "cmd.exe") & " /c " & cmd
       else:
         cmd
 
-    # This deliberately runs through `startProcess` rather than `execCmdEx`:
-    # `execCmdEx` reads the child's output, which is incompatible with
-    # `poParentStreams`, and a build command's output belongs on the terminal
-    # anyway. `execShellOut` below is the capturing counterpart.
-    script.addProc(module, "execShell", @[paramDef("cmd", ttyString)], ttyBool,
-      proc (args: StackView, argc: int): Value =
-        var process = osproc.startProcess(shellWrap(strFlat(args[0])),
+    add("execShell", @[paramDef("cmd", ttyString)], ttyBool,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        var process = osproc.startProcess(shellWrap(strArg(args, 0)),
           options = {poEvalCommand, poUsePath, poParentStreams})
         defer: close(process)
-        result = initValue(process.waitForExit() == 0))
+        newBool(process.waitForExit() == 0))
 
-    # The output-capturing counterpart, so a build script can both report what a
-    # command printed and branch on whether it succeeded. `execCmdEx` already
-    # merges stderr into stdout by default, which is what you want here.
-    script.addProc(module, "execShellOut", @[paramDef("cmd", ttyString)], ttyJson,
-      proc (args: StackView, argc: int): Value =
-        let p = osproc.execCmdEx(shellWrap(strFlat(args[0])),
+    add("execShellOut", @[paramDef("cmd", ttyString)], ttyAny,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        let pr = osproc.execCmdEx(shellWrap(strArg(args, 0)),
           options = {poEvalCommand, poUsePath})
-        var j = newJObject()
-        j["output"] = %p.output
-        j["exitCode"] = %p.exitCode
-        result = initValue(j))
+        var obj = newObj(rt)
+        discard pushRoot(rt, obj)
+        let outV = newStr(rt, pr.output)
+        discard pushRoot(rt, outV)
+        obj = objSet(rt, obj, "output", outV)
+        discard popRoot(rt)
+        let codeV = newInt(int64(pr.exitCode))
+        discard pushRoot(rt, codeV)
+        obj = objSet(rt, obj, "exitCode", codeV)
+        discard popRoot(rt)
+        discard popRoot(rt)
+        obj)
 
-  #
-  # String formatting
-  #
-  script.addProc(module, "fmt", @[paramDef("tmpl", ttyString), paramDef("args", ttyObject)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      var s = strFlat(args[0])
-      let obj = args[1].objectVal
-      for i, key in obj.keys:
-        let valRep =
-          case obj.fields[i].typeId
-          of tyString: strFlat(obj.fields[i].refVal)
-          of tyInt: $obj.fields[i].intVal
-          of tyFloat: $obj.fields[i].floatVal
-          of tyBool: $obj.fields[i].boolVal
-          else: "nil"
-        s = s.replace("{" & key & "}", valRep)
-      result = initValue(s))
-
-  when not defined(wasm):
-    #
-    # Stdin / pipe support
-    #
-    script.addProc(module, "readStdin", @[], ttyString,
-      proc (args: StackView, argc: int): Value =
-        result = initValue(stdin.readAll()))
-
-    script.addProc(module, "readStdinLines", @[], ttyJson,
-      proc (args: StackView, argc: int): Value =
-        var lines = newJArray()
+    add("readStdin", @[], ttyString,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        newStr(rt, stdin.readAll()))
+    add("readStdinLines", @[], ttyAny,
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        result = newArr(rt)
+        discard pushRoot(rt, result)
         for line in stdin.lines:
-          lines.add(newJString(line))
-        result = initValue(lines))
+          let lv = newStr(rt, line)
+          discard pushRoot(rt, lv)
+          arrayPush(result, lv)
+          discard popRoot(rt)
+        discard popRoot(rt))
 
-  #
-  # Built-in functions needed by iterators
-  #
-  script.addProc(module, "inc", @[paramDef("x", ttyInt)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].intVal + 1))
+  add("joinPath", @[paramDef("a", ttyString),
+      paramDef("b", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, os.joinPath(strArg(args, 0), strArg(args, 1))))
 
-  script.addProc(module, "len", @[paramDef("data", ttyJson)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].jsonVal.elems.len.int64))
+  add("parentDir", @[paramDef("path", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, os.parentDir(strArg(args, 0))))
 
-  script.addProc(module, "len", @[paramDef("data", ttyString)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(strFlat(args[0]).len.int64))
+  add("fmt", @[paramDef("tmpl", ttyString),
+      paramDef("args", ttyObject)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      var s = strArg(args, 0)
+      if isObjectVal(args[1]):
+        for key in objKeys(rt, args[1]):
+          let (val, found) = objGetOwn(rt, args[1], key)
+          if not found:
+            continue
+          let valRep =
+            if isStringVal(val): strVal(val)
+            elif isNumberVal(val) or isBoolVal(val): displayValue(rt, val)
+            else: "nil"
+          s = s.replace("{" & key & "}", valRep)
+      newStr(rt, s))
 
-  script.addProc(module, "high", @[paramDef("data", ttyJson)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue((args[0].jsonVal.elems.len - 1).int64))
+  add("inc", @[paramDef("x", ttyInt)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(intVal64(args[0]) + 1))
 
-  #
-  # len for array types (needed by inline iterators)
-  #
-  block:
-    let arrTy = module.sym("array")
-    let intTy = module.sym("int")
-    var nodeParams: seq[ProcParam]
-    nodeParams.add((ast.newIdent("data"), arrTy, nil, false, false))
-    let (lenSym, lenProc) = script.newProc(
-      ast.newIdent("len"), impl = nil, nodeParams,
-      intTy, pkForeign, exported = true)
-    lenProc.foreign = proc (args: StackView, argc: int): Value =
-      result = initValue(args[0].objectVal.fields.len.int64)
-    discard module.addCallable(lenSym, lenSym.name)
-    script.procs.add(lenProc)
+  add("len", @[paramDef("data", ttyString)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(int64(strByteLen(rt, args[0]))))
+  add("len", @[paramDef("data", ttyArray)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(int64(arrLen(args[0]))))
+  add("len", @[paramDef("data", ttyAny)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(lenOf(rt, args[0])))
 
-  block:
-    let arrTy = module.sym("array")
-    let intTy = module.sym("int")
-    var nodeParams: seq[ProcParam]
-    nodeParams.add((ast.newIdent("data"), arrTy, nil, false, false))
-    let (highSym, highProc) = script.newProc(
-      ast.newIdent("high"), impl = nil, nodeParams,
-      intTy, pkForeign, exported = true)
-    highProc.foreign = proc (args: StackView, argc: int): Value =
-      result = initValue((args[0].objectVal.fields.len - 1).int64)
-    discard module.addCallable(highSym, highSym.name)
-    script.procs.add(highProc)
+  add("high", @[paramDef("data", ttyAny)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(lenOf(rt, args[0]) - 1))
 
-  #
-  # Coroutine builtins
-  #
-  script.addProc(module, "createCoro", @[paramDef("proc", ttyProc)], ttyCoroutine,
-    proc (args: StackView, argc: int): Value =
-      raise newException(ValueError, "createCoro must be used as a compiler intrinsic"))
-  script.addProc(module, "dispatch", @[paramDef("proc", ttyProc),
-      paramDef("args", ttyAny)], ttyCoroutine,
-    proc (args: StackView, argc: int): Value =
-      raise newException(ValueError, "dispatch must be used as a compiler intrinsic"))
-  script.addProc(module, "resume", @[paramDef("coro", ttyCoroutine), paramDef("args", ttyAny)], ttyAny,
-    proc (args: StackView, argc: int): Value =
-      raise newException(ValueError, "resume must be used as a compiler intrinsic"))
-  script.addProc(module, "status", @[paramDef("coro", ttyCoroutine)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      if args[0].typeId != tyCoroutine or args[0].objectVal == nil or args[0].objectVal.foreign.data == nil:
-        return initValue("invalid")
-      let coro = cast[Coroutine](args[0].objectVal.foreign.data)
-      result = initValue($coro.state))
+  add("__dfkupIsUndefined", @[paramDef("v", ttyAny)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(isEmpty(args[0]) or isUndefined(args[0])))
 
-  #
-  # Compile inline iterators
-  #
-  compileCode(script, module, InlineCode)
+  add("__dfkupUfcsMissing", @[paramDef("name", ttyString)], ttyAny,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      raise newException(ValueError,
+        "no method '" & strArg(args, 0) & "' and no callable field of that name"))
+
+  installCoroutineBuiltins(p, module)

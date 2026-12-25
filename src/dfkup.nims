@@ -1,4 +1,5 @@
---define:features.vancode.jit
+# New vancode: backend compiled in-process (backend/embed), no dlopen.
+--define:vancodeStaticLink
 --threads:on
 --hints:off
 --verbosity:0

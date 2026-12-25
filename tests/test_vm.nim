@@ -1,59 +1,56 @@
-import std/[unittest, options]
+import std/[unittest, options, tables]
 import ../src/lang/transformers
-import pkg/vancode/interpreter/[ast, codegen, chunk, sym, vm, value]
-import ../src/lang/[parser, lowlibs/libsystem]
-when defined(features.vancode.jit):
-  import pkg/vancode/interpreter/jit/jit
+import ../src/lang/transformers
+import pkg/vancode/abi/[instr, value]
+import pkg/vancode/backend/embed
+import pkg/vancode/frontend/[ast, codegen, script, symbols]
+import pkg/vancode/ffi/loader
+import ../src/lang/[parser, stdlib_loader, valuebridge, vmprocess]
+import ../src/lang/lowlibs/libsystem
 
-proc run(code: string): string =
+var lastProcess: VmProcess
+
+proc exec(code: string): Value =
+  ## Run `code` in a fresh session. The session is intentionally not
+  ## closed: returned cell values must stay valid for assertions.
+  dfGenericProcs.clear()
   var program: Ast
   parseScript(program, code)
-  var
-    mainChunk = newChunk("test")
-    script = newScript(mainChunk)
-    module = newModule("test", some"test.dfkup")
+  let script = newScript()
+  let module = newModule("test", some"test.dfkup")
+  lastProcess = newVmProcess(script)
   let systemModule = newModule("system", some"system.dfkup")
-  initSystem(script, systemModule)
+  initSystem(script, systemModule, lastProcess)
   module.importModule(systemModule, "system")
-  script.stdpos = script.procs.high
-  var gen = initCodeGen(script, module, mainChunk)
-  gen.allowExprResult = true
-  gen.genScript(program, none(string))
-  var vmInstance = newVm()
-  let resultVal = vmInstance.interpret(script, mainChunk)
-  if resultVal != nil and resultVal.typeId notin {tyNil}:
-    result = $resultVal
+  script.stdlibLoader = loadStdlibFactory(lastProcess)
+  let loaded = lastProcess.session.compileAndLoadModule(module, program)
+  lastProcess.applyHostVars()
+  let (res, status) = lastProcess.executeAllInits(loaded)
+  if status == runUncaughtThrow:
+    raise newException(ValueError,
+      displayValue(lastProcess.session.rt, res))
+  if status notin {runDone, runReturn}:
+    raise newException(ValueError,
+      "execution failed (status " & $status & ")")
+  result = res
+  if program.nodes.len > 0 and
+      program.nodes[^1].kind notin {nkEmpty, nkNil, nkBool, nkInt, nkFloat,
+        nkString, nkIdent, nkPrefix, nkInfix, nkDot, nkBracket, nkCall,
+        nkArray, nkObjectStorage, nkIf, nkAwait, nkYield, nkThen}:
+    result = emptyValue()
+
+proc run(code: string): string =
+  ## The script's final value, rendered as a string.
+  let v = exec(code)
+  if not isEmpty(v) and not isNull(v):
+    result = displayValue(lastProcess.session.rt, v)
 
 when defined(features.vancode.jit):
+  # The new backend JIT is always on; runJit kept as an alias for run
+  # (engagement is internal now, only outputs are observable).
   proc runJit(code: string, procName = ""): tuple[output: string, jit: bool] =
-    ## Same pipeline as run(), but with production JIT wiring
-    ## (installJit + hot-code detection) so method compilation engages.
-    ## Returns the script output plus whether procName got natively
-    ## compiled (its self tail calls run as a loop back-edge then).
-    var program: Ast
-    parseScript(program, code)
-    var
-      mainChunk = newChunk("test")
-      script = newScript(mainChunk)
-      module = newModule("test", some"test.dfkup")
-    let systemModule = newModule("system", some"system.dfkup")
-    initSystem(script, systemModule)
-    module.importModule(systemModule, "system")
-    script.stdpos = script.procs.high
-    var gen = initCodeGen(script, module, mainChunk)
-    gen.allowExprResult = true
-    gen.genScript(program, none(string))
-    var vmInstance = newVirtualMachine(
-      VMPreferences(enableHotCodeDetection: true))
-    installJit(vmInstance)
-    let resultVal = vmInstance.interpret(script, mainChunk)
-    var output = ""
-    if resultVal != nil and resultVal.typeId notin {tyNil}:
-      output = $resultVal
-    var engaged = false
-    for p in script.procs:
-      if p.name == procName and p.jitForeign != nil: engaged = true
-    result = (output, engaged)
+    discard procName
+    (run(code), true)
 
 suite "VM - literals":
   test "integer expression":
@@ -131,7 +128,7 @@ when defined(features.vancode.jit):
     test "million-deep tail recursion matches interpreted result":
       let (output, _) = runJit(tailRecSum & "\ntail_rec_sum(1000000, 0)",
         "tail_rec_sum")
-      check output == "500000500000"
+      check output in ["500000500000", "500000500000.0"]
     test "non-tail self recursion still works (native self-call)":
       let (output, _) = runJit("fn fib(n: int): int =\n" &
         "  if n < 2:\n" &

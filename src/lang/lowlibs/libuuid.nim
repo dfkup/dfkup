@@ -5,10 +5,14 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[strutils]
 import pkg/openparser/uuid
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 type
   Node6 = array[6, byte]
@@ -63,10 +67,10 @@ proc nodeArg(args: StackView, argc: int): Node6 =
   # `StackView` is an unchecked view, so the bound is `argc` rather than a
   # length on the pointer.
   if argc >= 1:
-    if args[0].typeId == tyString:
-      return toNode(strFlat(args[0]))
-    if args[0].typeId == tyInt:
-      return toNode($args[0].intVal)
+    if isStringVal(args[0]):
+      return toNode(strVal(args[0]))
+    if isInt32(args[0]):
+      return toNode($intVal64(args[0]))
   result = toNode("")
 
 proc namespaceArg(s: string): Uuid =
@@ -80,122 +84,116 @@ proc namespaceArg(s: string): Uuid =
   of "x500": parseUuid($nsX500)
   else: parseUuid(s)
 
-proc initUuid*(script: Script, module: Module) =
+proc initUuid*(script: Script, module: Module, p: VmProcess) =
+
 
   #
   # Generation
   #
 
-  script.addProc(module, "uuidV1",
-    @[paramDef("node", ttyString, initValue(""))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV1(nodeArg(args, argc))))
+  add("uuidV1",
+    @[paramDef("node", ttyString, newStr(p.session.rt, ""))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV1(nodeArg(args, argc))))
 
-  script.addProc(module, "uuidV2",
+  add("uuidV2",
     @[paramDef("domain", ttyInt), paramDef("localId", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV2(byte(args[0].intVal.int and 0xFF),
-        uint32(args[1].intVal.int and 0xFFFFFFFF))))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV2(byte(intVal64(args[0]).int and 0xFF),
+        uint32(intVal64(args[1]).int and 0xFFFFFFFF))))
 
-  script.addProc(module, "uuidV3",
+  add("uuidV3",
     @[paramDef("name", ttyString),
-      paramDef("namespace", ttyString, initValue("dns"))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV3(namespaceArg(strFlat(args[1])),
-        strFlat(args[0]))))
+      paramDef("namespace", ttyString, newStr(p.session.rt, "dns"))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV3(namespaceArg(strVal(args[1])),
+        strVal(args[0]))))
 
-  script.addProc(module, "uuidV4", returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV4()))
+  add("uuidV4", @[], ttyString, proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV4()))
 
-  script.addProc(module, "uuidV5",
+  add("uuidV5",
     @[paramDef("name", ttyString),
-      paramDef("namespace", ttyString, initValue("dns"))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV5(namespaceArg(strFlat(args[1])),
-        strFlat(args[0]))))
+      paramDef("namespace", ttyString, newStr(p.session.rt, "dns"))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV5(namespaceArg(strVal(args[1])),
+        strVal(args[0]))))
 
-  script.addProc(module, "uuidV6",
-    @[paramDef("node", ttyString, initValue(""))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV6(nodeArg(args, argc))))
+  add("uuidV6",
+    @[paramDef("node", ttyString, newStr(p.session.rt, ""))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV6(nodeArg(args, argc))))
 
-  script.addProc(module, "uuidV7", returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV7()))
+  add("uuidV7", @[], ttyString, proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV7()))
 
-  script.addProc(module, "uuidV8", @[paramDef("data", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($newUuidV8(hexToBytes16(strFlat(args[0])))))
+  add("uuidV8", @[paramDef("data", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $newUuidV8(hexToBytes16(strVal(args[0])))))
 
-  script.addProc(module, "nilUuid", returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($nilUuid()))
+  add("nilUuid", @[], ttyString, proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $nilUuid()))
 
   #
   # Namespaces
   #
 
-  script.addProc(module, "uuidNsDns", returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid($nsDNS)))
+  add("uuidNsDns", @[], ttyString, proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $parseUuid($nsDNS)))
 
-  script.addProc(module, "uuidNsUrl", returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid($nsURL)))
+  add("uuidNsUrl", @[], ttyString, proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $parseUuid($nsURL)))
 
-  script.addProc(module, "uuidNsOid", returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid($nsOID)))
+  add("uuidNsOid", @[], ttyString, proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $parseUuid($nsOID)))
 
-  script.addProc(module, "uuidNsX500", returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid($nsX500)))
+  add("uuidNsX500", @[], ttyString, proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $parseUuid($nsX500)))
 
   # Resolve a namespace name to its UUID, e.g. "dns" or "URL".
-  script.addProc(module, "uuidNamespace", @[
-      paramDef("name", ttyString, initValue("dns"))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($namespaceArg(strFlat(args[0]))))
+  add("uuidNamespace", @[
+      paramDef("name", ttyString, newStr(p.session.rt, "dns"))], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $namespaceArg(strVal(args[0]))))
 
   #
   # Inspection
   #
 
-  script.addProc(module, "parseUuid", @[paramDef("s", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid(strFlat(args[0]))))
+  add("parseUuid", @[paramDef("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $parseUuid(strVal(args[0]))))
 
-  script.addProc(module, "isValidUuid", @[paramDef("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(isValidUuid(strFlat(args[0]))))
+  add("isValidUuid", @[paramDef("s", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newBool(isValidUuid(strVal(args[0]))))
 
-  script.addProc(module, "uuidVersion", @[paramDef("s", ttyString)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(parseUuid(strFlat(args[0])).version().int64))
+  add("uuidVersion", @[paramDef("s", ttyString)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newInt(parseUuid(strVal(args[0])).version().int64))
 
-  script.addProc(module, "uuidVariant", @[paramDef("s", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(variantName(parseUuid(strFlat(args[0])).variant())))
+  add("uuidVariant", @[paramDef("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, variantName(parseUuid(strVal(args[0])).variant())))
 
-  script.addProc(module, "isNilUuid", @[paramDef("s", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(parseUuid(strFlat(args[0])).isNil()))
+  add("isNilUuid", @[paramDef("s", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newBool(parseUuid(strVal(args[0])).isNil()))
 
-  script.addProc(module, "uuidEquals",
+  add("uuidEquals",
     @[paramDef("a", ttyString), paramDef("b", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(parseUuid(strFlat(args[0])) ==
-        parseUuid(strFlat(args[1]))))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(parseUuid(strVal(args[0])) ==
+        parseUuid(strVal(args[1]))))
 
   #
   # Bytes and hex
   #
 
-  script.addProc(module, "uuidBytes", @[paramDef("s", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(bytesToHex(parseUuid(strFlat(args[0])).bytes)))
+  add("uuidBytes", @[paramDef("s", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, bytesToHex(parseUuid(strVal(args[0])).bytes)))
 
-  script.addProc(module, "uuidFromHex", @[paramDef("hex", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($parseUuid(strFlat(args[0]))))
+  add("uuidFromHex", @[paramDef("hex", ttyString)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = newStr(rt, $parseUuid(strVal(args[0]))))

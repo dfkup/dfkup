@@ -5,10 +5,14 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[json, sequtils, strutils]
 import pkg/openparser/css
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 type
   CssBox = ref object
@@ -23,8 +27,11 @@ proc getCssData(): CssData =
     cssDataReady = true
   result = cssDataCache
 
-proc getSheet(v: Value): CssStyleSheet =
-  cast[CssBox](v.objectVal.foreign.data).sheet
+proc getSheet(p: VmProcess, rt: Runtime, v: Value): CssStyleSheet =
+  let box = unwrapForeign[CssBox](p, rt, v)
+  if box == nil:
+    raise newException(ValueError, "expected a CSS stylesheet")
+  box.sheet
 
 proc selectorText(node: CssNode): string =
   node.selectors.mapIt(toString(it)).join(", ")
@@ -67,34 +74,33 @@ proc validateSheet(sheet: CssStyleSheet): JsonNode =
   result["valid"] = %(invalid == 0)
   result["errors"] = errors
 
-proc initCss*(script: Script, module: Module) =
+proc initCss*(script: Script, module: Module, p: VmProcess) =
 
-  script.addProc(module, "parseCss", @[paramDef("s", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, CssBox(sheet: parseCss(strFlat(args[0]))))
-      result.objectVal.foreign.tag = "CSSStylesheet")
 
-  script.addProc(module, "parseCssFile", @[paramDef("path", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, CssBox(sheet: parseCss(readFile(strFlat(args[0])))))
-      result.objectVal.foreign.tag = "CSSStylesheet")
+  add("parseCss", @[paramDef("s", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, CssBox(sheet: parseCss(strVal(args[0])))))
 
-  script.addProc(module, "getCss", @[paramDef("sheet", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue($getSheet(args[0])))
+  add("parseCssFile", @[paramDef("path", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, CssBox(sheet: parseCss(readFile(strVal(args[0]))))))
 
-  script.addProc(module, "ruleCount", @[paramDef("sheet", ttyPointer)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getSheet(args[0]).nodes.len.int64))
+  add("getCss", @[paramDef("sheet", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, $p.getSheet(rt, args[0])))
 
-  script.addProc(module, "selectors", @[paramDef("sheet", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
+  add("ruleCount", @[paramDef("sheet", ttyPointer)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(int64(p.getSheet(rt, args[0]).nodes.len)))
+
+  add("selectors", @[paramDef("sheet", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       var arr = newJArray()
-      for node in getSheet(args[0]).nodes:
+      for node in p.getSheet(rt, args[0]).nodes:
         if node.kind == cssRuleSet:
           arr.add(%selectorText(node))
-      result = initValue(arr))
+      jsonToValue(rt, arr))
 
-  script.addProc(module, "cssValidate", @[paramDef("sheet", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(validateSheet(getSheet(args[0]))))
+  add("cssValidate", @[paramDef("sheet", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, validateSheet(p.getSheet(rt, args[0]))))

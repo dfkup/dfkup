@@ -1,6 +1,6 @@
 import std/unittest
 import ../src/lang/transformers
-import pkg/vancode/interpreter/ast
+import pkg/vancode/frontend/ast
 import ../src/lang/parser
 import ../src/lang/staticeval
 
@@ -128,8 +128,11 @@ suite "Parser - control flow":
     let nodes = parse("while x > 0: x = x - 1")
     check nodes[0].kind == nkWhile
   test "for":
+    # `for` desugars to a while loop at parse time (the frontend has
+    # no nkFor lowering): a block ending in the nkWhile driver.
     let nodes = parse("for x in items: echo x")
-    check nodes[0].kind == nkFor
+    check nodes[0].kind == nkBlock
+    check nodes[0][^1].kind == nkWhile
 
 suite "Parser - when (compile-time)":
   test "true condition inlines selected branch":

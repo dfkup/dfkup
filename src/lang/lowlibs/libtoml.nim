@@ -5,10 +5,14 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[json, tables]
 import pkg/openparser/toml
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 proc tomlToJson(n: TomlNode): JsonNode =
   if n == nil:
@@ -28,71 +32,71 @@ proc tomlToJson(n: TomlNode): JsonNode =
     for k, v in n.tableVal:
       result[k] = tomlToJson(v)
 
-proc getNode(v: Value): TomlNode =
-  if v.typeId == tyNil:
+proc getNode(p: VmProcess, rt: Runtime, v: Value): TomlNode =
+  if isNull(v):
     return nil
-  cast[TomlNode](v.objectVal.foreign.data)
+  unwrapForeign[TomlNode](p, rt, v)
 
-proc wrapNode(n: TomlNode): Value =
+proc wrapNode(p: VmProcess, rt: Runtime, n: TomlNode): Value =
   if n == nil:
-    result = Value(typeId: tyNil)
+    nullValue()
   else:
-    result = initValue(tyPointer, n)
-    result.objectVal.foreign.tag = "TOMLNode"
+    p.wrapForeign(rt, n)
 
-proc initToml*(script: Script, module: Module) =
+proc initToml*(script: Script, module: Module, p: VmProcess) =
 
-  script.addProc(module, "parseToml", @[paramDef("s", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapNode(parseTOML(strFlat(args[0]))))
 
-  script.addProc(module, "parseTomlFile", @[paramDef("path", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapNode(parseTOML(readFile(strFlat(args[0])))))
+  add("parseToml", @[paramDef("s", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapNode(rt, parseTOML(strVal(args[0]))))
 
-  script.addProc(module, "get", @[paramDef("data", ttyPointer),
+  add("parseTomlFile", @[paramDef("path", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapNode(rt, parseTOML(readFile(strVal(args[0])))))
+
+  add("get", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyPointer,
-    proc (args: StackView, argc: int): Value =
-      result = wrapNode(getNode(args[0]).get(strFlat(args[1]))))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapNode(rt, p.getNode(rt, args[0]).get(strVal(args[1]))))
 
-  script.addProc(module, "getStr", @[paramDef("data", ttyPointer),
+  add("getStr", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(strFlat(args[1])).getStr()))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, p.getNode(rt, args[0]).get(strVal(args[1])).getStr()))
 
-  script.addProc(module, "getInt", @[paramDef("data", ttyPointer),
+  add("getInt", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyInt,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(strFlat(args[1])).getInt()))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newInt(p.getNode(rt, args[0]).get(strVal(args[1])).getInt()))
 
-  script.addProc(module, "getFloat", @[paramDef("data", ttyPointer),
+  add("getFloat", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyFloat,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(strFlat(args[1])).getFloat()))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newFloat(p.getNode(rt, args[0]).get(strVal(args[1])).getFloat()))
 
-  script.addProc(module, "getBool", @[paramDef("data", ttyPointer),
+  add("getBool", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(strFlat(args[1])).getBool()))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(p.getNode(rt, args[0]).get(strVal(args[1])).getBool()))
 
-  script.addProc(module, "getArray", @[paramDef("data", ttyPointer),
+  add("getArray", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let n = getNode(args[0]).get(strFlat(args[1]))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let n = p.getNode(rt, args[0]).get(strVal(args[1]))
       if n != nil and n.kind == tvkArray:
-        result = initValue(tomlToJson(n))
+        jsonToValue(rt, tomlToJson(n))
       else:
-        result = initValue(newJArray()))
+        jsonToValue(rt, newJArray()))
 
-  script.addProc(module, "hasKey", @[paramDef("data", ttyPointer),
+  add("hasKey", @[paramDef("data", ttyPointer),
       paramDef("key", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(getNode(args[0]).get(strFlat(args[1])) != nil))
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(p.getNode(rt, args[0]).get(strVal(args[1])) != nil))
 
-  script.addProc(module, "getToml", @[paramDef("data", ttyPointer)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(dumpTOML(getNode(args[0]))))
+  add("getToml", @[paramDef("data", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newStr(rt, dumpTOML(p.getNode(rt, args[0]))))
 
-  script.addProc(module, "toJson", @[paramDef("data", ttyPointer)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(tomlToJson(getNode(args[0]))))
+  add("toJson", @[paramDef("data", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, tomlToJson(p.getNode(rt, args[0]))))

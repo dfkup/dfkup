@@ -5,11 +5,15 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
+import ../transformers
 import std/[json, tables]
 import pkg/powpow/loop as powLoop
 import pkg/powpow/fswatch
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 var
   watchLoop: Loop
@@ -32,14 +36,16 @@ proc ensureLoop() =
   if watchLoop == nil:
     watchLoop = newLoop()
 
-proc initFswatch*(script: Script, module: Module) =
+proc initFswatch*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
-  script.addProc(module, "watch", @[paramDef("path", ttyString)], ttyInt,
-    proc (args: StackView, argc: int): Value =
+
+  add("watch", @[paramDef("path", ttyString)], ttyInt,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       ensureLoop()
       let id = nextWatchId
       inc nextWatchId
-      let path = strFlat(args[0])
+      let path = strVal(args[0])
       let cb: FileWatcherCb = proc (w: FileWatcher, events: set[FileSystemEvent]) {.closure.} =
         var names: seq[string] = @[]
         for e in events:
@@ -47,33 +53,34 @@ proc initFswatch*(script: Script, module: Module) =
         pendingEvents.add((id, names))
       let watcher = newFileWatcher(watchLoop, path, cb)
       if watcher == nil:
-        result = initValue(-1'i64)
+        newInt(-1'i64)
       else:
         watchers[id] = watcher
         watcherPaths[id] = path
-        result = initValue(id.int64))
+        newInt(int64(id)))
 
-  script.addProc(module, "unwatch", @[paramDef("id", ttyInt)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      let id = args[0].intVal.int
+  add("unwatch", @[paramDef("id", ttyInt)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let id = int(intVal64(args[0]))
       if watchers.hasKey(id):
         watchers[id].close()
         watchers.del(id)
         watcherPaths.del(id)
-        result = initValue(true)
+        newBool(true)
       else:
-        result = initValue(false))
+        newBool(false))
 
-  script.addProc(module, "watchPath", @[paramDef("id", ttyInt)], ttyString,
-    proc (args: StackView, argc: int): Value =
-      let id = args[0].intVal.int
-      result = initValue(watcherPaths.getOrDefault(id, "")))
+  add("watchPath", @[paramDef("id", ttyInt)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let id = int(intVal64(args[0]))
+      newStr(rt, watcherPaths.getOrDefault(id, "")))
 
-  script.addProc(module, "pollWatchers", @[
+  add("pollWatchers", @[
       paramDef("timeoutMs", ttyInt, initValue(100'i64))], ttyJson,
-    proc (args: StackView, argc: int): Value =
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       ensureLoop()
-      powLoop.poll(watchLoop, args[0].intVal.int)
+      let timeoutMs = if argc > 0: int(intVal64(args[0])) else: 100
+      powLoop.poll(watchLoop, timeoutMs)
       var arr = newJArray()
       for (id, events) in pendingEvents:
         var o = newJObject()
@@ -85,4 +92,4 @@ proc initFswatch*(script: Script, module: Module) =
         o["events"] = evs
         arr.add(o)
       pendingEvents = @[]
-      result = initValue(arr))
+      jsonToValue(rt, arr))

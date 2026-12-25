@@ -32,13 +32,17 @@
 ## response is only valid until the next request reuses its connection,
 ## read `body`/`headers` before issuing another request on the same client.
 
+import ../transformers
 import std/[json, strutils, tables]
 import std/httpcore except HttpMethod  # powpow owns the extensible HttpMethod
 import pkg/powpow/proto/httpclient
 import pkg/powpow/net/tls
 import pkg/powpow/types
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 type
   HttpClientBindError* = object of ValueError
@@ -53,12 +57,11 @@ type
 # Option reading
 #
 
-proc optArg(args: StackView, argc: int, i: int): JsonNode =
-  ## Read an optional options argument. An omitted one arrives as a json null,
-  ## so anything that is not an object means "no options".
-  if i >= 0 and i < argc and args[i].typeId == tyJsonStorage and
-     args[i].jsonVal != nil and args[i].jsonVal.kind == JObject:
-    return args[i].jsonVal
+proc optArg(rt: Runtime, args: StackView, argc: int, i: int): JsonNode =
+  ## Read an optional options argument. An omitted one arrives as a
+  ## non-object, so anything that is not an object means no options.
+  if i >= 0 and i < argc and isObjectVal(args[i]):
+    return valueToJson(rt, args[i])
   newJObject()
 
 proc optStr(o: JsonNode, key: string, default: string): string =
@@ -110,20 +113,19 @@ proc titleCaseHeader(key: string): string =
 
 proc argStr(args: StackView, i: int): string =
   ## A string argument that may be omitted or nil.
-  if args[i].typeId == tyString: strFlat(args[i]) else: ""
+  if isStringVal(args[i]): strVal(args[i]) else: ""
 
-proc splitBodyOpts(args: StackView, argc: int, bodyIdx, optsIdx: int):
+proc splitBodyOpts(rt: Runtime, args: StackView, argc: int,
+    bodyIdx, optsIdx: int):
     tuple[body: string, opts: JsonNode] =
   ## dfkup has no named arguments, so a call like `httpPost(client, url, o)`
   ## cannot say whether the third argument is a body or an options object.
   ## Accept either: a string is the request body, a json object is read as
   ## options (whose `body` key, if present, is the request body).
-  if bodyIdx < argc and args[bodyIdx].typeId == tyJsonStorage and
-     args[bodyIdx].jsonVal != nil:
-    return (optStr(args[bodyIdx].jsonVal, "body", ""),
-            if args[bodyIdx].jsonVal.kind == JObject: args[bodyIdx].jsonVal
-            else: newJObject())
-  (argStr(args, bodyIdx), optArg(args, argc, optsIdx))
+  if bodyIdx < argc and isObjectVal(args[bodyIdx]):
+    let bodyObj = valueToJson(rt, args[bodyIdx])
+    return (optStr(bodyObj, "body", ""), bodyObj)
+  (argStr(args, bodyIdx), optArg(rt, args, argc, optsIdx))
 
 proc optObj(o: JsonNode, key: string): JsonNode =
   ## Read a nested json object, defaulting to an empty one when the key is
@@ -141,13 +143,15 @@ proc readHeaders(o: JsonNode): seq[(string, string)] =
   for key, val in o.pairs:
     result.add((key, (if val.isNil: "" else: val.getStr())))
 
-proc clientAt(args: StackView, i: int): DfkupHttpClient =
-  result = cast[DfkupHttpClient](args[i].objectVal.foreign.data)
+proc clientAt(p: VmProcess, rt: Runtime, args: StackView,
+    i: int): DfkupHttpClient =
+  result = unwrapForeign[DfkupHttpClient](p, rt, args[i])
   if result == nil:
     raise newException(HttpClientBindError, "client is not valid")
 
-proc responseAt(args: StackView, i: int): DfkupHttpResponse =
-  result = cast[DfkupHttpResponse](args[i].objectVal.foreign.data)
+proc responseAt(p: VmProcess, rt: Runtime, args: StackView,
+    i: int): DfkupHttpResponse =
+  result = unwrapForeign[DfkupHttpResponse](p, rt, args[i])
   if result == nil:
     raise newException(HttpClientBindError, "response is not valid")
 
@@ -155,45 +159,48 @@ proc responseAt(args: StackView, i: int): DfkupHttpResponse =
 # Foreign value construction
 #
 
-proc clientValue(c: DfkupHttpClient): Value =
-  GC_ref(c)
-  result = Value(typeId: tyPointer)
-  result.objectVal = Object(isForeign: true,
-    foreign: ForeignData(data: cast[pointer](c), tag: "HttpClient",
-      destructor: proc (data: pointer) {.nimcall.} =
-        let box = cast[DfkupHttpClient](data)
-        if box.inner != nil:
-          box.inner.close()
-        GC_unref(box)))
+var liveClients: seq[DfkupHttpClient] = @[]
 
-proc responseValue(r: DfkupHttpResponse): Value =
-  GC_ref(r)
-  result = Value(typeId: tyPointer)
-  result.objectVal = Object(isForeign: true,
-    foreign: ForeignData(data: cast[pointer](r), tag: "HttpResponse",
-      destructor: proc (data: pointer) {.nimcall.} =
-        GC_unref(cast[DfkupHttpResponse](data))))
+proc closeAllHttpClients*() =
+  ## Close every client this process created (session cleanup hook;
+  ## the old foreign destructor closed on collect).
+  for c in liveClients:
+    if c.inner != nil:
+      c.inner.close()
+      c.inner = nil
+  liveClients = @[]
 
-proc initHttpClient*(script: Script, module: Module) =
-  discard module.genPtr(tyPointer, "HttpClient")
-  discard module.genPtr(tyPointer, "HttpResponse")
+proc clientValue(p: VmProcess, rt: Runtime, c: DfkupHttpClient): Value =
+  liveClients.add(c)
+  p.wrapForeign(rt, c)
+
+proc responseValue(p: VmProcess, rt: Runtime,
+    r: DfkupHttpResponse): Value =
+  p.wrapForeign(rt, r)
+
+proc initHttpClient*(script: Script, module: Module, p: VmProcess) =
+  block:
+    let sysMod = module.systemModule()
+    let ptrTarget = if sysMod != nil: sysMod.sym("pointer") else: nil
+    discard newPointerType(module, "HttpClient", ptrTarget)
+    discard newPointerType(module, "HttpResponse", ptrTarget)
 
   #
   # Clients
   #
 
-  script.addProc(module, "newTlsContext",
+  add("newTlsContext",
     params = @[paramDef("verifyPeer", ttyBool, initValue(true))],
     returnTy = ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      GC_ref(newClientTlsContext(verifyPeer = optBool(
-        optArg(args, argc, 0), "verifyPeer", true))))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, newClientTlsContext(verifyPeer = optBool(
+        optArg(rt, args, argc, 0), "verifyPeer", true))))
 
-  script.addProc(module, "newClient",
-    params = @[paramDef("opts", ttyJson, initValue(newJObject()))],
+  add("newClient",
+    params = @[paramDef("opts", ttyJson, newObj(p.session.rt))],
     returnTy = ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      let o = optArg(args, argc, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let o = optArg(rt, args, argc, 0)
       let tlsCtx =
         if o.hasKey("tls"): newClientTlsContext(verifyPeer =
             optBool(o, "verifyPeer", true))
@@ -206,20 +213,20 @@ proc initHttpClient*(script: Script, module: Module) =
         maxIdlePerHost = optInt(o, "maxIdlePerHost", DefaultMaxIdlePerHost),
         maxIdleTotal = optInt(o, "maxIdleTotal", DefaultMaxIdleTotal),
         idleTimeoutMs = optInt(o, "idleTimeoutMs", DefaultIdleTimeoutMs))
-      result = clientValue(DfkupHttpClient(inner: inner)))
+      result = p.clientValue(rt, DfkupHttpClient(inner: inner)))
 
-  script.addProc(module, "closeClient",
+  add("closeClient",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = clientAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.clientAt(rt, args, 0)
       if c.inner != nil:
         c.inner.close()
         c.inner = nil)
 
-  script.addProc(module, "idleConnections",
+  add("idleConnections",
     params = @[paramDef("client", ttyPointer)], returnTy = ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = clientAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.clientAt(rt, args, 0)
       result = initValue(if c.inner != nil: c.inner.idleConnections().int64
         else: 0))
 
@@ -231,17 +238,17 @@ proc initHttpClient*(script: Script, module: Module) =
   # dfkup's lowlibs (json/strings) and libsystem, and since every stdlib
   # module shares one namespace an unprefixed `get(client, url)` would
   # resolve to json's `get`.
-  script.addProc(module, "httpRequest",
+  add("httpRequest",
     params = @[paramDef("client", ttyPointer), paramDef("method", ttyString),
                paramDef("url", ttyString),
-               paramDef("body", ttyAny, initValue("")),
-               paramDef("opts", ttyJson, initValue(newJObject()))],
+               paramDef("body", ttyAny, newStr(p.session.rt, "")),
+               paramDef("opts", ttyJson, newObj(p.session.rt))],
     returnTy = ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = clientAt(args, 0)
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = p.clientAt(rt, args, 0)
       if c.inner == nil:
         raise newException(HttpClientBindError, "client is closed")
-      let split = splitBodyOpts(args, argc, 3, 4)
+      let split = splitBodyOpts(rt, args, argc, 3, 4)
       let o = split.opts
       try:
         let res = c.inner.request(parseMethod(argStr(args, 1)),
@@ -249,28 +256,28 @@ proc initHttpClient*(script: Script, module: Module) =
           readHeaders(o.optObj("headers")),
           unixSocket = optStr(o, "unixSocket", ""),
           timeoutMs = optInt(o, "timeoutMs", -1))
-        result = responseValue(DfkupHttpResponse(inner: res))
+        result = p.responseValue(rt, DfkupHttpResponse(inner: res))
       except HttpError as e:
         raise newException(HttpClientBindError, e.msg))
 
   template verb(name: string, meth: HttpMethod) =
-    script.addProc(module, name,
+    add(name,
       params = @[paramDef("client", ttyPointer), paramDef("url", ttyString),
-                 paramDef("body", ttyAny, initValue("")),
-                 paramDef("opts", ttyJson, initValue(newJObject()))],
+                 paramDef("body", ttyAny, newStr(p.session.rt, "")),
+                 paramDef("opts", ttyJson, newObj(p.session.rt))],
       returnTy = ttyPointer,
-      impl = proc (args: StackView, argc: int): Value =
-        let c = clientAt(args, 0)
+      impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+        let c = p.clientAt(rt, args, 0)
         if c.inner == nil:
           raise newException(HttpClientBindError, "client is closed")
-        let split = splitBodyOpts(args, argc, 2, 3)
+        let split = splitBodyOpts(rt, args, argc, 2, 3)
         let o = split.opts
         try:
           let res = c.inner.request(meth, argStr(args, 1), split.body,
             readHeaders(o.optObj("headers")),
             unixSocket = optStr(o, "unixSocket", ""),
             timeoutMs = optInt(o, "timeoutMs", -1))
-          result = responseValue(DfkupHttpResponse(inner: res))
+          result = p.responseValue(rt, DfkupHttpResponse(inner: res))
         except HttpError as e:
           raise newException(HttpClientBindError, e.msg))
 
@@ -292,43 +299,43 @@ proc initHttpClient*(script: Script, module: Module) =
   # `statusCode`, not `status`: libsystem already exports `status` for
   # coroutine state, so an unprefixed `status` here would resolve to that and
   # report "invalid" for every response.
-  script.addProc(module, "statusCode",
+  add("statusCode",
     params = @[paramDef("res", ttyPointer)], returnTy = ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(responseAt(args, 0).inner.getStatusCode().int.int64))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.responseAt(rt, args, 0).inner.getStatusCode().int.int64))
 
-  script.addProc(module, "statusText",
+  add("statusText",
     params = @[paramDef("res", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue($responseAt(args, 0).inner.getStatusText()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue($p.responseAt(rt, args, 0).inner.getStatusText()))
 
-  script.addProc(module, "isOk",
+  add("isOk",
     params = @[paramDef("res", ttyPointer)], returnTy = ttyBool,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(responseAt(args, 0).inner.isOk()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.responseAt(rt, args, 0).inner.isOk()))
 
-  script.addProc(module, "body",
+  add("body",
     params = @[paramDef("res", ttyPointer)], returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(responseAt(args, 0).inner.getBodyString()))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.responseAt(rt, args, 0).inner.getBodyString()))
 
   # httpcore's HttpHeaders lower-cases every key, so the raw map is keyed
   # "x-test"/"content-type". Expose the conventional Title-Case spelling
   # instead: it is what a script author expects to index, and header names are
   # case-insensitive on the wire anyway.
-  script.addProc(module, "headers",
+  add("headers",
     params = @[paramDef("res", ttyPointer)], returnTy = ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
       var obj = newJObject()
-      for key, val in responseAt(args, 0).inner.getHeaders().pairs:
+      for key, val in p.responseAt(rt, args, 0).inner.getHeaders().pairs:
         obj[titleCaseHeader(key)] = %val
-      result = initValue(obj))
+      result = jsonToValue(rt, obj))
 
-  script.addProc(module, "header",
+  add("header",
     params = @[paramDef("res", ttyPointer), paramDef("name", ttyString)],
     returnTy = ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let h = responseAt(args, 0).inner.getHeaders()
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      let h = p.responseAt(rt, args, 0).inner.getHeaders()
       let name = argStr(args, 1)
       # Header names are case-insensitive, so fall back to a scan when the
       # server used a different capitalization than the caller asked for.
@@ -337,9 +344,9 @@ proc initHttpClient*(script: Script, module: Module) =
       for key, val in h.pairs:
         if key.toLowerAscii == name.toLowerAscii:
           return initValue(val)
-      result = initValue(""))
+      result = newStr(p.session.rt, ""))
 
-  script.addProc(module, "contentLength",
+  add("contentLength",
     params = @[paramDef("res", ttyPointer)], returnTy = ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(responseAt(args, 0).inner.getContentLength().int64))
+    impl = proc (rt: Runtime, args: StackView, argc: int): Value =
+      result = initValue(p.responseAt(rt, args, 0).inner.getContentLength().int64))

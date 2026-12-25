@@ -14,7 +14,7 @@
 ## link that graph. Filesystem, shell, environment and process builtins are compiled out of
 ## `system` under `-d:wasm` (see `lang/lowlibs/libsystem`), `echo` output
 ## is captured into `wasmEchoBuf`, and scripts run on the VM only
-## (the DynASM JIT emits native machine code and stays off).
+## (the backend JIT declines on wasm32, so this is interpreter-only).
 ##
 ## Memory protocol (linear memory is exported by the module):
 ## - host writes input bytes via `dfkupAlloc`, then calls an API proc,
@@ -22,18 +22,23 @@
 ##   or 1 on error (message bytes in the shared buffer),
 ## - host reads `dfkupResultLen` bytes at `dfkupResultPtr` and copies out.
 
-import std/[tables, options, strutils]
 import ./transformers
-import pkg/vancode/interpreter/[ast, codegen, chunk, sym, vm, value,
-  resolver, manager, policy]
-import pkg/openparser/json
+import std/[tables, options, strutils]
+import pkg/vancode/abi/[instr, value]
+import pkg/vancode/backend/embed
+import pkg/vancode/frontend/[ast, resolver, script, symbols]
+import pkg/vancode/ffi/loader
 
 import ./parser
+import ./valuebridge
+import ./vmprocess
 import ./lowlibs/libsystem
 import ./lowlibs/libjson as internalJson
 import ./lowlibs/libstrings as internalStrings
 import ./lowlibs/libsequtils as internalSequtils
 import ./lowlibs/libregex as internalRegex
+
+import pkg/openparser/json
 
 const DfkupWasmVersion* = "0.1.0"
   ## Mirrors the `versionStr` in the CLI block of `src/dfkup.nim`.
@@ -55,74 +60,77 @@ proc takeOk(output: string): cint =
   wasmResult = output
   0
 
-proc wasmStdlibFactory(name: string): ModuleLibrary =
+proc wasmStdlibFactory(p: VmProcess): proc (name: string):
+    proc (script: Script, systemModule: Module): Module =
   ## Serve the five image-linked lowlibs; anything else is unavailable
-  ## (the wasm playground does not link `lang/stdlib_all`, so factory is
-  ## nil and vancode reports the import error itself).
-  case name
-  of "json", "strings", "sequtils", "regex":
+  ## (the wasm playground does not link `lang/stdlib_all`, so the
+  ## loader returns nil and the frontend reports the import error).
+  result = proc (name: string):
+      proc (script: Script, systemModule: Module): Module =
+    if name notin ["json", "strings", "sequtils", "regex"]:
+      return nil
     var cached: Module = nil
     var done = false
-    result = proc(scr: Script, sysMod: Module): Module =
+    result = proc (scr: Script, sysMod: Module): Module =
       if not done:
         cached = newModule(name, some(name & ".dfkup"))
         cached.importModule(sysMod, "system")
         case name
-        of "json": internalJson.initJson(scr, cached)
-        of "strings": internalStrings.initStrings(scr, cached)
-        of "sequtils": internalSequtils.initSequtils(scr, cached)
-        else: internalRegex.initRegex(scr, cached)
+        of "json": internalJson.initJson(scr, cached, p)
+        of "strings": internalStrings.initStrings(scr, cached, p)
+        of "sequtils": internalSequtils.initSequtils(scr, cached, p)
+        else: internalRegex.initRegex(scr, cached, p)
         done = true
-      return cached
-  else:
-    result = nil
+      cached
 
 proc wasmParseFile(astProgram: var Ast, path: string,
     resolver: FileResolver) =
   ## File imports cannot resolve without a filesystem: fail loudly
   ## instead of dereferencing the nil callback and segfaulting.
+  discard resolver
   raise newException(CatchableError,
     "file imports are unavailable in the wasm build: " & path)
 
 proc runSource(code: string): string =
   ## Parse, compile and interpret one script; `echo` output and a trailing
   ## expression value are joined into the returned string.
+  let
+    script = newScript()
+    module = newModule("playground", some("playground"))
+    process = newVmProcess(script)
   var program: Ast
   try:
     parseScript(program, code)
   except DfkupParserError as e:
     raise newException(CatchableError, "parse error: " & e.msg)
-  var
-    mainChunk = newChunk("playground")
-    script = newScript(mainChunk)
-    module = newModule("playground", some("playground"))
   let systemModule = newModule("system", some("system.dfkup"))
-  initSystem(script, systemModule)
+  initSystem(script, systemModule, process)
   module.importModule(systemModule, "system")
+
   wasmEchoBuf = ""
-  var stdlibs: StandardLibrary = newTable[string, ModuleLibrary]()
-  var manager = newModuleManager()
-  var gen = initCompiler(script, module, mainChunk, manager = manager,
-    stdlibs = stdlibs, parserCallback = wasmParseFile,
-    stdlibLoader = wasmStdlibFactory)
-  gen.allowExprResult = true
+  script.stdlibLoader = wasmStdlibFactory(process)
+  script.parserCallback = wasmParseFile
   try:
-    gen.genScript(program, none(string))
-  except CatchableError as e:
-    raise newException(CatchableError, e.msg)
-  script.stdpos = script.procs.high
-  var prefs = VMPreferences(enableHotCodeDetection: false)
-  var vmInstance = newVirtualMachine(prefs)
-  vmInstance.prewarmScriptOps(script)
-  try:
-    let resultVal = vmInstance.interpret(script, mainChunk)
+    let loaded = process.session.compileAndLoadModule(module, program)
+    process.applyHostVars()
+    let (res, status) = process.executeAllInits(loaded)
+    if status == runUncaughtThrow:
+      raise newException(CatchableError,
+        "runtime error: " & displayValue(process.session.rt, res))
+    if status notin {runDone, runReturn}:
+      raise newException(CatchableError,
+        "runtime error: execution failed (status " & $status & ")")
     result = wasmEchoBuf.strip(leading = false, trailing = true)
-    if resultVal != nil and resultVal.typeId notin {tyNil}:
+    let endsWithExpr = program.nodes.len > 0 and
+      program.nodes[^1].kind in {nkEmpty, nkNil, nkBool, nkInt, nkFloat,
+        nkString, nkIdent, nkPrefix, nkInfix, nkDot, nkBracket, nkCall,
+        nkArray, nkObjectStorage, nkIf, nkAwait, nkYield, nkThen}
+    if endsWithExpr and not isEmpty(res) and not isNull(res):
       if result.len > 0:
         result.add("\n")
-      result.add($resultVal)
-  except CatchableError as e:
-    raise newException(CatchableError, "runtime error: " & e.msg)
+      result.add(displayValue(process.session.rt, res))
+  finally:
+    closeVmProcess(process)
 
 proc dfkupAlloc*(size: csize_t): pointer {.exportc.} =
   ## Allocate `size` bytes for host-provided input. Host writes input

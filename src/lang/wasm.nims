@@ -22,6 +22,7 @@ when defined(wasm):
   switch("passL", "--sysroot=" & wasiSysroot &
     " -lwasi-emulated-mman -lwasi-emulated-signal" &
     " -nostartfiles -Wl,--no-entry -Wl,--gc-sections" &
+    "" &
     " -Wl,--export=NimMain -Wl,--export=__wasm_call_ctors" &
     " -Wl,--export=dfkupAlloc -Wl,--export=dfkupFree" &
     " -Wl,--export=dfkupResultPtr -Wl,--export=dfkupResultLen" &
@@ -32,3 +33,5 @@ when defined(wasm):
   --deepcopy:on
   --define:useMalloc
   --define:release
+  switch("define", "vancodeStaticLink")
+  switch("dynlibOverride", "vancode")

@@ -7,8 +7,12 @@
 
 import std/[json, memfiles, os, tempfiles]
 import pkg/openparser/csv
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 proc collectCsv(mf: MemFile, options: CsvOptions): JsonNode =
   var rows = newJArray()
@@ -35,21 +39,26 @@ proc parseCsvString(s: string, delimiter: char): JsonNode =
   finally:
     removeFile(tmpPath)
 
-proc initCsv*(script: Script, module: Module) =
+proc initCsv*(script: Script, module: Module, p: VmProcess) =
 
-  script.addProc(module, "parseCsv", @[paramDef("s", ttyString),
-      paramDef("delimiter", ttyString, initValue(","))], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let d = strFlat(args[1])
-      let delim = if d.len > 0: d[0] else: ','
-      result = initValue(parseCsvString(strFlat(args[0]), delim)))
 
-  script.addProc(module, "parseCsvFile", @[paramDef("path", ttyString),
-      paramDef("delimiter", ttyString, initValue(","))], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      let d = strFlat(args[1])
+  proc delimOf(args: StackView, argc: int): char =
+    if argc > 1:
+      let d = strVal(args[1])
+      if d.len > 0:
+        return d[0]
+    ','
+
+  add("parseCsv", @[paramDef("s", ttyString),
+      paramDef("delimiter", ttyString, newStr(p.session.rt, ","))], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      jsonToValue(rt, parseCsvString(strVal(args[0]), delimOf(args, argc))))
+
+  add("parseCsvFile", @[paramDef("path", ttyString),
+      paramDef("delimiter", ttyString, newStr(p.session.rt, ","))], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
       var options = defaultCsvOptions()
-      options.delimiter = if d.len > 0: d[0] else: ','
-      var mf = memfiles.open(strFlat(args[0]), mode = fmRead)
+      options.delimiter = delimOf(args, argc)
+      var mf = memfiles.open(strVal(args[0]), mode = fmRead)
       defer: mf.close()
-      result = initValue(collectCsv(mf, options)))
+      jsonToValue(rt, collectCsv(mf, options)))

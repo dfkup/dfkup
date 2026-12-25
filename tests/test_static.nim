@@ -1,5 +1,5 @@
 import std/unittest
-import pkg/vancode/interpreter/ast
+import pkg/vancode/frontend/ast
 import ../src/lang/staticeval
 
 proc b(v: bool): Node = ast.newBoolLit(v)

@@ -4,7 +4,7 @@ This file orients coding agents working in this repo. Read it before writing or 
 
 ## What is dfkup?
 
-dfkup (/diː ɛf kʌp/, "dee-ef-cup") is a fast, functional, indent-based scripting language with Nim-inspired syntax. It compiles to bytecode and runs on a stack-based VM with a JIT compiler (DynASM-based, enabled by default, `--nojit` opts out) for expressive scripting without giving up speed.
+dfkup (/diː ɛf kʌp/, "dee-ef-cup") is a fast, functional, indent-based scripting language with Nim-inspired syntax. It compiles to bytecode and runs on a register-based VM (the vanjit backend, compiled in-process) with a JIT compiler that is always on (there is no `--nojit` switch) for expressive scripting without giving up speed.
 
 What it can do:
 
@@ -501,13 +501,12 @@ JSON array. Each result is
 ### CLI Usage
 
 ```
-dfkup run <script.dfkup>           # Run a script
-dfkup run --nojit <script.dfkup>   # Run without JIT
+dfkup run <script.dfkup>           # Run a script (JIT always on)
 dfkup ast <script.dfkup>           # Print AST
 dfkup ast --dumptree <script.dfkup> # Print AST tree
 ```
 
-JIT is **enabled by default**. Pass `--nojit` to disable it.
+The JIT is always on; the old `--nojit` flag was dropped with the old backend. On wasm32 the backend declines the JIT, so the browser playground runs the interpreter only.
 
 ### Examples
 
@@ -584,18 +583,18 @@ dfkup is JIT-compiled by default, so scripts start in milliseconds and stay fast
 
 | Benchmark | dfkup |
 |-----------|-------|
-| fib_recursive | Time (mean ± σ): 6.0 ms ± 0.3 ms |
-| nested_loops | Time (mean ± σ): 9.1 ms ± 0.3 ms |
-| prime_sieve | Time (mean ± σ): 6.9 ms ± 0.4 ms |
-| string_concat | Time (mean ± σ): 12.1 ms ± 0.3 ms |
-| tail_recursive | Time (mean ± σ): 6.4 ms ± 0.4 ms |
-| range_sum | Time (mean ± σ): 28.0 ms ± 0.5 ms |
-| collatz | Time (mean ± σ): 122.8 ms ± 2.3 ms |
-| array_sum | Time (mean ± σ): 166.6 ms ± 2.0 ms |
-| bubble_sort | Time (mean ± σ): 210.5 ms ± 1.9 ms |
-| object_access | Time (mean ± σ): 29.2 ms ± 1.3 ms |
-| float_math | Time (mean ± σ): 111.7 ms ± 8.1 ms |
-| call_overhead | Time (mean ± σ): 7.9 ms ± 0.3 ms |
-| fizzbuzz_count | Time (mean ± σ): 80.7 ms ± 0.5 ms |
+| fib_recursive | Time (mean ± σ): 251.8 ms ± 0.8 ms |
+| nested_loops | Time (mean ± σ): 24.5 ms ± 0.5 ms |
+| prime_sieve | Time (mean ± σ): 11.5 ms ± 0.3 ms |
+| string_concat | Time (mean ± σ): 42.6 ms ± 2.3 ms |
+| tail_recursive | Time (mean ± σ): 88.3 ms ± 5.4 ms |
+| range_sum | Time (mean ± σ): 74.5 ms ± 0.5 ms |
+| collatz | Time (mean ± σ): 11.5 ms ± 0.3 ms |
+| array_sum | Time (mean ± σ): 915.3 ms ± 3.8 ms |
+| bubble_sort | Time (mean ± σ): 2.156 s ± 0.023 s |
+| object_access | Time (mean ± σ): 55.8 ms ± 1.0 ms |
+| float_math | Time (mean ± σ): 28.0 ms ± 1.1 ms |
+| call_overhead | Time (mean ± σ): 19.4 ms ± 1.0 ms |
+| fizzbuzz_count | Time (mean ± σ): 11.6 ms ± 0.4 ms |
 
-Takeaways for agents: recursion (`fib_recursive`, `tail_recursive`), call overhead, and tight integer loops (`nested_loops`, `prime_sieve`) run in the single-digit-millisecond range — prefer plain dfkup loops/functions over shelling out or pulling in extra tooling. Heavier workloads (`collatz`, `array_sum`, `bubble_sort`, `float_math`) still complete in ~100-200 ms, so dfkup is suitable for file transforms, JSON wrangling, codegen, and benchmark-style scripting directly in this repo.
+Takeaways for agents (vanjit backend, Dec 2026): short scripts pay ~10 ms process startup; tight loops and string building (`string_concat` uses backend rope strings) complete in tens of milliseconds. Recursion-heavy and array workloads (`fib_recursive`, `array_sum`, `bubble_sort`) are interpreter/JIT-tier bound and take hundreds of milliseconds to seconds, but dfkup is still suitable for file transforms, JSON wrangling, codegen, and benchmark-style scripting directly in this repo.

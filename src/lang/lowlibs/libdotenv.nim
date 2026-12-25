@@ -7,35 +7,47 @@
 
 import std/json
 import pkg/openparser/dotenv as opdotenv
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initDotenv*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "parseEnv", @[paramDef("s", ttyString)], ttyJson,
-    proc (args: StackView, argc: int): Value =
-      var obj = newJObject()
-      for e in opdotenv.parseEnv(strFlat(args[0])):
-        obj[e.key] = %(e.value)
-      result = initValue(obj))
+proc initDotenv*(script: Script, module: Module, p: VmProcess) =
+  discard p
 
-  script.addProc(module, "envGet", @[paramDef("key", ttyString),
-      paramDef("default", ttyString, initValue(""))], ttyString,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(opdotenv.get(strFlat(args[0]), strFlat(args[1]))))
 
-  script.addProc(module, "envSet",
-    params = @[paramDef("key", ttyString), paramDef("value", ttyString)],
-    returnTy = ttyVoid, impl =
-    proc (args: StackView, argc: int): Value =
-      opdotenv.set(strFlat(args[0]), strFlat(args[1])))
+  add("parseEnv", @[paramDef("s", ttyString)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      var obj = newObj(rt)
+      discard pushRoot(rt, obj)
+      for e in opdotenv.parseEnv(strVal(args[0])):
+        let ev = newStr(rt, e.value)
+        discard pushRoot(rt, ev)
+        obj = objSet(rt, obj, e.key, ev)
+        discard popRoot(rt)
+      discard popRoot(rt)
+      obj)
 
-  script.addProc(module, "envHas", @[paramDef("key", ttyString)], ttyBool,
-    proc (args: StackView, argc: int): Value =
-      result = initValue(opdotenv.has(strFlat(args[0]))))
+  add("envGet", @[paramDef("key", ttyString),
+      paramDef("default", ttyString, emptyValue())], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let def = if argc > 1: strVal(args[1]) else: ""
+      newStr(rt, opdotenv.get(strVal(args[0]), def)))
 
-  script.addProc(module, "envDel",
-    params = @[paramDef("key", ttyString)],
-    returnTy = ttyVoid, impl =
-    proc (args: StackView, argc: int): Value =
-      opdotenv.del(strFlat(args[0])))
+  add("envSet",
+    @[paramDef("key", ttyString), paramDef("value", ttyString)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      opdotenv.set(strVal(args[0]), strVal(args[1]))
+      emptyValue())
+
+  add("envHas", @[paramDef("key", ttyString)], ttyBool,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      newBool(opdotenv.has(strVal(args[0]))))
+
+  add("envDel",
+    @[paramDef("key", ttyString)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      opdotenv.del(strVal(args[0]))
+      emptyValue())

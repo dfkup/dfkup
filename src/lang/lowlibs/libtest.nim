@@ -24,12 +24,13 @@
 ## when anything failed - `dfkup test` calls it automatically after each
 ## file, `dfkup run` leaves it to the script.
 
+import ../transformers
 import std/[os, strutils, tables, terminal]
-import pkg/openparser/json
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
-import pkg/vancode/interpreter/vm
-import pkg/vancode/interpreter/jit/compiler_bridge
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
+
+import ../valuebridge
+import ../vmprocess
 
 var testPassCount = 0
 var testFailCount = 0
@@ -50,111 +51,79 @@ proc paint(s, code: string): string =
   else:
     s
 
-proc valuesEqual(a, b: Value): bool =
+proc valuesEqual(rt: Runtime, a, b: Value): bool =
   ## Deep structural equality. `nil` equals only `nil`; numeric types
   ## compare strictly (no int/float mixing, matching `==`); arrays compare
   ## element-wise; objects compare by key, order-insensitive. Anything
   ## exotic (pointers, coroutines, foreign handles) is never equal.
-  if a == nil or b == nil:
-    return a == nil and b == nil
-  if a.typeId != b.typeId:
-    return false
-  case a.typeId
-  of tyNil:
-    true
-  of tyBool:
-    a.boolVal == b.boolVal
-  of tyInt:
-    a.intVal == b.intVal
-  of tyFloat:
-    a.floatVal == b.floatVal
-  of tyString:
-    if a.stringVal == nil or b.stringVal == nil:
-      return a.stringVal == nil and b.stringVal == nil
-    strFlat(a) == strFlat(b)
-  of tyJsonStorage:
-    if a.jsonVal == nil or b.jsonVal == nil:
-      return a.jsonVal == nil and b.jsonVal == nil
-    a.jsonVal == b.jsonVal
-  of tyArrayObject:
-    if a.objectVal == nil or b.objectVal == nil:
-      return a.objectVal == nil and b.objectVal == nil
-    if a.objectVal.fields.len != b.objectVal.fields.len:
+  if isNull(a) or isNull(b):
+    return isNull(a) and isNull(b)
+  if isBool(a) and isBool(b):
+    return asBool(a) == asBool(b)
+  if isInt32(a) and isInt32(b):
+    return asInt32(a) == asInt32(b)
+  if isNumberVal(a) and isNumberVal(b):
+    # Mixed int/float compare numerically (script `==` semantics):
+    # backend number ops produce doubles for int arithmetic, so a
+    # computed 2 must equal the literal 2 here.
+    return floatVal64(a) == floatVal64(b)
+  if isStringVal(a) and isStringVal(b):
+    return strVal(a) == strVal(b)
+  if isArrayVal(a) and isArrayVal(b):
+    if arrLen(a) != arrLen(b):
       return false
-    for i in 0 ..< a.objectVal.fields.len:
-      if not valuesEqual(a.objectVal.fields[i].toValue,
-          b.objectVal.fields[i].toValue):
+    for i in 0 ..< arrLen(a):
+      if not valuesEqual(rt, arrElem(a, i), arrElem(b, i)):
         return false
-    true
-  of tyObjectStorage:
-    if a.objectVal == nil or b.objectVal == nil:
-      return a.objectVal == nil and b.objectVal == nil
-    if a.objectVal.keys.len != b.objectVal.keys.len:
+    return true
+  if isObjectVal(a) and isObjectVal(b):
+    let aKeys = objKeys(rt, a)
+    if aKeys.len != objKeys(rt, b).len:
       return false
-    for i, key in a.objectVal.keys:
-      let j = b.objectVal.keys.find(key)
-      if j < 0:
+    for key in aKeys:
+      let (av, aok) = objGetOwn(rt, a, key)
+      let (bv, bok) = objGetOwn(rt, b, key)
+      if not aok or not bok or not valuesEqual(rt, av, bv):
         return false
-      if not valuesEqual(a.objectVal.fields[i].toValue,
-          b.objectVal.fields[j].toValue):
-        return false
-    true
-  of tyProc:
-    a.procVal != nil and b.procVal != nil and
-      a.procVal.procId == b.procVal.procId and
-      a.procVal.procScript == b.procVal.procScript
-  else:
-    false
+    return true
+  if isFunctionVal(a) and isFunctionVal(b):
+    return bitsOf(a) == bitsOf(b)
+  false
 
-proc asNumber(v: Value, fname: string): float64 =
+proc asNumber(rt: Runtime, v: Value, fname: string): float64 =
   ## Int/float operand for the comparison matchers (mixed int/float
   ## promotes); anything else is a type error.
-  if v == nil:
+  if isEmpty(v) or isNull(v):
     raise newException(ValueError, fname & ": expected a number, got nil")
-  case v.typeId
-  of tyInt:
-    v.intVal.float64
-  of tyFloat:
-    v.floatVal
+  if isInt32(v):
+    float64(asInt32(v))
+  elif isDouble(v):
+    asDouble(v)
   else:
     raise newException(ValueError,
-      fname & ": expected a number, got " & $v)
+      fname & ": expected a number, got " & displayValue(rt, v))
 
-proc runTestBody(body: Value): string =
+proc runTestBody(p: VmProcess, rt: Runtime, body: Value): string =
   ## Execute one test body synchronously and return "" on success or the
-  ## failure message. Bodies run through a nested interpret on the host
-  ## VM (same mechanism as the `http` server callbacks).
-  if jitGlobalVm == nil:
-    raise newException(ValueError, "test: no VM available")
-  if body == nil or body.typeId != tyProc or body.procVal == nil:
+  ## failure message. Bodies run as reentrant script calls on the host
+  ## session (same mechanism as the `http` server callbacks).
+  discard rt
+  if not isFunctionVal(body):
     raise newException(ValueError, "test: body must be a function")
-  var target: Script = nil
-  if tables.contains(jitGlobalVm.importedModules, body.procVal.procScript):
-    target = jitGlobalVm.importedModules[body.procVal.procScript]
-  if target == nil:
-    raise newException(ValueError, "test: cannot resolve test body")
-  if body.procVal.procId < 0 or
-      body.procVal.procId >= target.procs.len:
-    raise newException(ValueError, "test: cannot resolve test body")
-  let theProc = target.procs[body.procVal.procId]
-  if theProc == nil or theProc.kind != pkNative or theProc.chunk == nil:
-    raise newException(ValueError,
-      "test: body must be a plain dfkup function")
-  if theProc.paramCount != 0:
-    raise newException(ValueError, "test: body takes no arguments")
   try:
-    discard interpret(jitGlobalVm, target, theProc.chunk, [])
+    discard p.callScript(body, [])
   except CatchableError as e:
     return e.msg
   ""
 
-proc initTest*(script: Script, module: Module) =
-  script.addProc(module, "test",
+proc initTest*(script: Script, module: Module, p: VmProcess) =
+
+
+  add("test",
     @[paramDef("name", ttyString), paramDef("body", ttyProc)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      let tname =
-        if args[0].stringVal == nil: "" else: strFlat(args[0])
-      let msg = runTestBody(args[1])
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let tname = strVal(args[0])
+      let msg = p.runTestBody(rt, args[1])
       if msg.len == 0:
         inc testPassCount
         echo paint("[ok]", ansiGreen) & " " & tname
@@ -163,10 +132,12 @@ proc initTest*(script: Script, module: Module) =
         testFailedNames.add(tname)
         echo paint("[failed]", ansiRed) & " " & tname
         for line in msg.splitLines():
-          echo "  " & line)
+          echo "  " & line
+      emptyValue())
 
-  script.addProc(module, "testReport", @[], ttyVoid,
-    proc (args: StackView, argc: int): Value =
+  add("testReport", @[], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      discard rt
       let total = testPassCount + testFailCount
       if total == 0:
         echo "no tests found"
@@ -185,56 +156,65 @@ proc initTest*(script: Script, module: Module) =
       if failed > 0:
         raise newException(ValueError, "test run failed (" &
           $passed & " passed, " & $failed & " failed): " &
-          names.join(", ")))
+          names.join(", "))
+      emptyValue())
 
   proc numCheck(opName, symbol: string,
       cmp: proc(a, b: float64): bool {.closure.}) =
-    script.addProc(module, opName,
+    add(opName,
       @[paramDef("a", ttyAny), paramDef("b", ttyAny)], ttyVoid,
-      proc (args: StackView, argc: int): Value =
-        let a = asNumber(args[0], opName)
-        let b = asNumber(args[1], opName)
+      proc (rt: Runtime, args: StackView, argc: int): Value =
+        let a = asNumber(rt, args[0], opName)
+        let b = asNumber(rt, args[1], opName)
         if not cmp(a, b):
           raise newException(ValueError, opName & " failed: expected " &
-            $args[0] & " " & symbol & " " & $args[1]))
+            displayValue(rt, args[0]) & " " & symbol & " " &
+            displayValue(rt, args[1]))
+        emptyValue())
 
   numCheck("isLessThan", "<", proc(a, b: float64): bool = a < b)
   numCheck("isGreaterThan", ">", proc(a, b: float64): bool = a > b)
   numCheck("isLessOrEqual", "<=", proc(a, b: float64): bool = a <= b)
   numCheck("isGreaterOrEqual", ">=", proc(a, b: float64): bool = a >= b)
 
-  script.addProc(module, "isEqual",
+  add("isEqual",
     @[paramDef("a", ttyAny), paramDef("b", ttyAny)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      if not valuesEqual(args[0], args[1]):
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if not valuesEqual(rt, args[0], args[1]):
         raise newException(ValueError, "isEqual failed: expected " &
-          $args[1] & ", got " & $args[0]))
+          displayValue(rt, args[1]) & ", got " &
+          displayValue(rt, args[0]))
+      emptyValue())
 
-  script.addProc(module, "isNotEqual",
+  add("isNotEqual",
     @[paramDef("a", ttyAny), paramDef("b", ttyAny)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      if valuesEqual(args[0], args[1]):
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if valuesEqual(rt, args[0], args[1]):
         raise newException(ValueError,
-          "isNotEqual failed: both are " & $args[0]))
+          "isNotEqual failed: both are " & displayValue(rt, args[0]))
+      emptyValue())
 
-  script.addProc(module, "isTrue", @[paramDef("x", ttyAny)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      if args[0] == nil or args[0].typeId != tyBool:
+  add("isTrue", @[paramDef("x", ttyAny)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if not isBool(args[0]):
         raise newException(ValueError,
-          "isTrue failed: expected bool, got " & $args[0])
-      if not args[0].boolVal:
-        raise newException(ValueError, "isTrue failed: got false"))
+          "isTrue failed: expected bool, got " & displayValue(rt, args[0]))
+      if not asBool(args[0]):
+        raise newException(ValueError, "isTrue failed: got false")
+      emptyValue())
 
-  script.addProc(module, "isFalse", @[paramDef("x", ttyAny)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      if args[0] == nil or args[0].typeId != tyBool:
+  add("isFalse", @[paramDef("x", ttyAny)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if not isBool(args[0]):
         raise newException(ValueError,
-          "isFalse failed: expected bool, got " & $args[0])
-      if args[0].boolVal:
-        raise newException(ValueError, "isFalse failed: got true"))
+          "isFalse failed: expected bool, got " & displayValue(rt, args[0]))
+      if asBool(args[0]):
+        raise newException(ValueError, "isFalse failed: got true")
+      emptyValue())
 
-  script.addProc(module, "isNil", @[paramDef("x", ttyAny)], ttyVoid,
-    proc (args: StackView, argc: int): Value =
-      if args[0] != nil and args[0].typeId != tyNil:
+  add("isNil", @[paramDef("x", ttyAny)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      if not isNull(args[0]) and not isEmpty(args[0]):
         raise newException(ValueError,
-          "isNil failed: got " & $args[0]))
+          "isNil failed: got " & displayValue(rt, args[0]))
+      emptyValue())

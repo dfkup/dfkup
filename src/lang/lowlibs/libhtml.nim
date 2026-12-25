@@ -9,21 +9,27 @@
 
 import std/[strutils]
 import pkg/openparser/html
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import ../transformers
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc initHtml*(script: Script, module: Module) =
+import ../valuebridge
+import ../vmprocess
 
-  script.addProc(module, "parseHtml", @[paramDef("s", ttyString)], ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      let d = parseHtml(strFlat(args[0]))
+type HtmlBox = ref object
+  doc: ref HtmlDocument
+
+proc initHtml*(script: Script, module: Module, p: VmProcess) =
+
+
+  add("parseHtml", @[paramDef("s", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let d = parseHtml(strVal(args[0]))
       let r = new HtmlDocument
       r[] = d
-      result = initValue(tyPointer, r)
-  )
+      p.wrapForeign(rt, HtmlBox(doc: r)))
 
-  script.addProc(module, "htmlInnerText", @[paramDef("doc", ttyPointer)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let r = cast[ptr HtmlDocument](args[0].objectVal.foreign.data)
-      result = initValue(innerText(r[]))
-  )
+  add("htmlInnerText", @[paramDef("doc", ttyPointer)], ttyString,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let box = unwrapForeign[HtmlBox](p, rt, args[0])
+      newStr(rt, innerText(box.doc[])))

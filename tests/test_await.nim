@@ -1,28 +1,49 @@
-import std/[unittest, options, strutils]
+import std/[unittest, options, strutils, tables]
 import ../src/lang/transformers
-import pkg/vancode/interpreter/[ast, codegen, chunk, sym, vm, value]
-import ../src/lang/[parser, lowlibs/libsystem]
+import ../src/lang/transformers
+import pkg/vancode/abi/[instr, value]
+import pkg/vancode/backend/embed
+import pkg/vancode/frontend/[ast, codegen, script, symbols]
+import pkg/vancode/ffi/loader
+import ../src/lang/[parser, stdlib_loader, valuebridge, vmprocess]
+import ../src/lang/lowlibs/libsystem
+
+var lastProcess: VmProcess
 
 proc exec(code: string): Value =
+  ## Run `code` in a fresh session. The session is intentionally not
+  ## closed: returned cell values must stay valid for assertions.
+  dfGenericProcs.clear()
   var program: Ast
   parseScript(program, code)
-  var
-    mainChunk = newChunk("test")
-    script = newScript(mainChunk)
-    module = newModule("test", some"test.dfkup")
+  let script = newScript()
+  let module = newModule("test", some"test.dfkup")
+  lastProcess = newVmProcess(script)
   let systemModule = newModule("system", some"system.dfkup")
-  initSystem(script, systemModule)
+  initSystem(script, systemModule, lastProcess)
   module.importModule(systemModule, "system")
-  script.stdpos = script.procs.high
-  var gen = initCodeGen(script, module, mainChunk)
-  gen.allowExprResult = true
-  gen.genScript(program, none(string))
-  var vmInstance = newVm()
-  result = vmInstance.interpret(script, mainChunk)
+  script.stdlibLoader = loadStdlibFactory(lastProcess)
+  let loaded = lastProcess.session.compileAndLoadModule(module, program)
+  lastProcess.applyHostVars()
+  let (res, status) = lastProcess.executeAllInits(loaded)
+  if status == runUncaughtThrow:
+    raise newException(ValueError,
+      displayValue(lastProcess.session.rt, res))
+  if status notin {runDone, runReturn}:
+    raise newException(ValueError,
+      "execution failed (status " & $status & ")")
+  result = res
+  if program.nodes.len > 0 and
+      program.nodes[^1].kind notin {nkEmpty, nkNil, nkBool, nkInt, nkFloat,
+        nkString, nkIdent, nkPrefix, nkInfix, nkDot, nkBracket, nkCall,
+        nkArray, nkObjectStorage, nkIf, nkAwait, nkYield, nkThen}:
+    result = emptyValue()
 
 proc run(code: string): string =
+  ## The script's final value, rendered as a string.
   let v = exec(code)
-  if v != nil and v.typeId notin {tyNil}: result = $v
+  if not isEmpty(v) and not isNull(v):
+    result = displayValue(lastProcess.session.rt, v)
 
 proc messageOf(code: string): string =
   ## The compile-error message raised by `code`, or "" if it compiled.

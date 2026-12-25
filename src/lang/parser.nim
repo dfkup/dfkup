@@ -5,8 +5,9 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import std/[macros, strutils]
-import pkg/vancode/interpreter/[errors, ast, sym]
+import std/[macros, strutils, tables]
+import ./transformers
+import pkg/vancode/frontend/[ast, codegen, errors]
 import ./lexer
 import ./staticeval
 
@@ -15,6 +16,12 @@ type
     lex: Lexer
     prev, curr, next: TokenTuple
     fwdDecl: seq[Node]
+    iterators: seq[string]
+      ## Names of `iterator` declarations seen so far in this file
+      ## (normalized: first letter kept, rest lowered), used by the
+      ## `for` desugar to recognize iterator calls.
+    forId: int
+      ## Counter for `$for*` temporary names in `for` desugaring.
 
   DfkupParserError* = object of ValueError
     ln*, col*: int
@@ -50,6 +57,13 @@ const
     ## leaves the continuation to the enclosing expression. The operand has to
     ## be a coroutine call or a coroutine value, so `await (a & b)` is not a
     ## way to group a compound expression.
+
+proc lowerName(s: string): string =
+  ## Canonical name form: first letter significant, rest lowered
+  ## (matches the frontend's `symbols.lowerName` rule).
+  result = s
+  for i in 1 ..< result.len:
+    result[i] = toLowerAscii(result[i])
 
 proc error(tk: TokenTuple, msg: string) =
   raise (ref DfkupParserError)(
@@ -281,6 +295,127 @@ proc parseBlock(p: var Parser, indentPos = 0,
     )
   result = ast.newTree(nkBlock, stmts)
 
+proc dfNormName(name: string): string =
+  result = name
+  for i in 1 ..< result.len: result[i] = toLowerAscii(result[i])
+
+proc dfDecl(kind: NodeKind, name: string, init: Node): Node =
+  ast.newTree(kind, ast.newTree(nkBlock,
+    ast.newTree(nkIdentDefs, ast.newIdent(name), newEmpty(), init)))
+
+proc dfAssignTo(name: string, expr: Node): Node =
+  ast.newInfix(ast.newIdent("="), ast.newIdent(name), expr)
+
+proc dfBin(op: string, a, b: Node): Node =
+  ast.newTree(nkInfix, ast.newIdent(op), a, b)
+
+proc dfCallOf(name: string, args: varargs[Node]): Node =
+  var kids: seq[Node] = @[ast.newIdent(name)]
+  for a in args: kids.add(a)
+  ast.newTree(nkCall, kids)
+
+proc dfIndexOf(coll: Node, idx: Node): Node =
+  ast.newTree(nkBracket, coll, idx)
+
+proc dfLoopVarBinds(itemVar: Node, valueExpr: Node,
+    pairName: string): seq[Node] =
+  ## Bindings for the loop variable(s) from one iteration value:
+  ## single name binds directly; `[k, v]` destructures pairs via a temp.
+  if itemVar.kind == nkBracket:
+    result.add(dfDecl(nkLet, pairName, valueExpr))
+    for i, part in itemVar.children:
+      result.add(dfDecl(nkLet, part.ident,
+        dfIndexOf(ast.newIdent(pairName), ast.newIntLit(int64(i)))))
+  else:
+    result.add(dfDecl(nkLet, itemVar.ident, valueExpr))
+
+proc desugarForLoop(p: var Parser, itemVar, iterExpr, body: Node): Node =
+  ## `for` lowering to while loops (the new frontend has no nkFor):
+  ## - `range(lo, hi)` (also spelled `lo..hi` by the parser): inclusive
+  ##   counter loop reproducing the old inline iterator quirk that
+  ##   `lo >= hi` still yields `lo` once.
+  ## - `items(coll)` and bare collections: index loop over a temp.
+  ## - calls to declared `iterator`s (and bare iterator names):
+  ##   createCoro + status/resume stepping loop.
+  ## Increments happen before the body so `continue` stays correct.
+  inc p.forId
+  let suf = $p.forId
+  let cnt = "$forCnt" & suf
+  let first = "$forFirst" & suf
+  let coll = "$forColl" & suf
+  let idx = "$forIdx" & suf
+  let it = "$forIt" & suf
+  let pair = "$forPair" & suf
+  proc whileLoop(cond: Node, inner: seq[Node]): Node =
+    var bodyKids: seq[Node] = inner
+    bodyKids.add(body)
+    ast.newTree(nkWhile, cond, ast.newTree(nkBlock, bodyKids))
+  proc isCallNamed(n: Node, name: string): bool =
+    n != nil and n.kind == nkCall and n.len > 0 and
+      n[0].kind == nkIdent and n[0].ident == name
+  proc isIterCall(n: Node, iters: seq[string]): bool =
+    if n == nil: return false
+    if n.kind == nkCall and n.len > 0 and n[0].kind == nkIdent:
+      return dfNormName(n[0].ident) in iters
+    if n.kind == nkIdent:
+      return dfNormName(n.ident) in iters
+    false
+  if isCallNamed(iterExpr, "range") and iterExpr.len == 3:
+    let lo = iterExpr[1]
+    let hi = iterExpr[2]
+    var inner: seq[Node] = @[]
+    inner.add(dfLoopVarBinds(itemVar, ast.newIdent(cnt), pair) &
+      @[dfAssignTo(cnt, dfBin("+", ast.newIdent(cnt), ast.newIntLit(1))),
+        dfAssignTo(first, ast.newBoolLit(false))])
+    result = ast.newTree(nkBlock,
+      dfDecl(nkVar, cnt, lo),
+      dfDecl(nkVar, first, ast.newBoolLit(true)),
+      whileLoop(
+        dfBin("or", ast.newIdent(first),
+          dfBin("<=", ast.newIdent(cnt), hi)), inner))
+  elif isCallNamed(iterExpr, "items") and iterExpr.len == 2:
+    var inner: seq[Node] = @[]
+    inner.add(dfLoopVarBinds(itemVar,
+      dfIndexOf(ast.newIdent(coll), ast.newIdent(idx)), pair) &
+      @[dfAssignTo(idx, dfBin("+", ast.newIdent(idx), ast.newIntLit(1)))])
+    result = ast.newTree(nkBlock,
+      dfDecl(nkLet, coll, iterExpr[1]),
+      dfDecl(nkVar, idx, ast.newIntLit(0)),
+      whileLoop(
+        dfBin("<", ast.newIdent(idx),
+          dfCallOf("len", ast.newIdent(coll))), inner))
+  elif isIterCall(iterExpr, p.iterators):
+    # Iterator call (or bare iterator name): drive as a coroutine.
+    var coroArgs: seq[Node] = @[]
+    if iterExpr.kind == nkCall:
+      coroArgs.add(iterExpr[0])
+      for i in 1 ..< iterExpr.len: coroArgs.add(iterExpr[i])
+    else:
+      coroArgs.add(iterExpr)
+    if coroArgs.len > 4:
+      p.curr.error("iterator with more than 3 arguments in for loop")
+    var createKids: seq[Node] = @[ast.newIdent("createCoro")]
+    for a in coroArgs: createKids.add(a)
+    var inner: seq[Node] = @[]
+    inner.add(dfLoopVarBinds(itemVar,
+      dfCallOf("resume", ast.newIdent(it)), pair))
+    result = ast.newTree(nkBlock,
+      dfDecl(nkLet, it, ast.newTree(nkCall, createKids)),
+      whileLoop(
+        dfBin("!=", dfCallOf("status", ast.newIdent(it)),
+          ast.newStringLit("csCompleted")), inner))
+  else:
+    var inner: seq[Node] = @[]
+    inner.add(dfLoopVarBinds(itemVar,
+      dfIndexOf(ast.newIdent(coll), ast.newIdent(idx)), pair) &
+      @[dfAssignTo(idx, dfBin("+", ast.newIdent(idx), ast.newIntLit(1)))])
+    result = ast.newTree(nkBlock,
+      dfDecl(nkLet, coll, iterExpr),
+      dfDecl(nkVar, idx, ast.newIntLit(0)),
+      whileLoop(
+        dfBin("<", ast.newIdent(idx),
+          dfCallOf("len", ast.newIdent(coll))), inner))
+
 prefixHandle parseForLoop:
   let tokenFor: TokenTuple = p.curr
   if p.next.kind in {tkIdentVar, tkIdentifier}:
@@ -299,7 +434,7 @@ prefixHandle parseForLoop:
     caseNotNil iterExpr:
       let body: Node = p.parseBlock(tokenFor.col)
       caseNotNil body:
-        result = ast.newTree(nkFor, itemVar, iterExpr, body)
+        result = p.desugarForLoop(itemVar, iterExpr, body)
 
 prefixHandle parseWhileLoop:
   let tokenWhile: TokenTuple = p.curr
@@ -315,30 +450,43 @@ prefixHandle parseIf:
   walk p
   let ifExpr: Node = p.parseExpression()
   caseNotNil ifExpr:
-    var children = @[ifExpr]
+    # Collect (cond, block) branches, then fold into nested nkIf
+    # chains: the frontend shape is nkIf(cond, then, else) with elif
+    # as a nested nkIf in the else slot (not flat pairs).
+    var conds: seq[Node] = @[]
+    var blocks: seq[Node] = @[]
+    var elseBlock: Node = nil
     var braced = p.curr is tkLC
     let ifBlock: Node = p.parseBlock(tokenIf.col)
     caseNotNil ifBlock:
-      children.add(ifBlock)
+      conds.add(ifExpr)
+      blocks.add(ifBlock)
     # `elif`/`else` are allowed when:
     #   - the block is brace-delimited, OR
     #   - still on the same line (single-line `if: a else: b`), OR
     #   - indentation-based block at matching column
     while p.curr is tkElif and (braced or p.curr.line == tokenIf.line or p.curr.col == tokenIf.col):
-      let tokenElif = p.curr
       walk p
       let elifExpr: Node = p.parseExpression()
       caseNotNil elifExpr:
         braced = p.curr is tkLC
         let elifBlock: Node = p.parseBlock(tokenIf.col)
         caseNotNil elifBlock:
-          children.add(@[elifExpr, elifBlock])
+          conds.add(elifExpr)
+          blocks.add(elifBlock)
     if p.curr is tkElse and (braced or p.curr.line == tokenIf.line or p.curr.col == tokenIf.col):
       walk p
-      let elseBlock: Node = p.parseBlock(tokenIf.col)
-      caseNotNil elseBlock:
-        children.add(elseBlock)
-    result = ast.newTree(nkIf, children)
+      let eb: Node = p.parseBlock(tokenIf.col)
+      caseNotNil eb:
+        elseBlock = eb
+    if conds.len > 0:
+      var acc: Node = elseBlock
+      for i in countdown(conds.len - 1, 0):
+        if acc != nil:
+          acc = ast.newTree(nkIf, conds[i], blocks[i], acc)
+        else:
+          acc = ast.newTree(nkIf, conds[i], blocks[i])
+      result = acc
 
 proc parseWhenSelected(p: var Parser): (seq[Node], TokenTuple) =
   ## Parse a `when`/`elif`/`else` chain and return only the branch whose
@@ -491,7 +639,10 @@ proc parseIdentDefs(p: var Parser): Node {.rule.} =
     result.add(vars)
 
 proc parseVarIdent(p: var Parser): Node {.rule.} =
-  result = ast.newNode(nkIdentDefs)
+  # Generic-frontend shape: nkBlock of nkIdentDefs(name, ty, val), one
+  # per declared variable (the pre-vanjit nkAssign-wrapped shape is no
+  # longer understood by the frontend codegen).
+  result = ast.newNode(nkBlock)
   while true:
     let identNode = p.getVarIdent(true)
     var
@@ -508,7 +659,21 @@ proc parseVarIdent(p: var Parser): Node {.rule.} =
     if p.curr.kind == tkAssign:
       walk p
       val = p.parseExpression()
-    result.add(ast.newTree(nkAssign, identNode, ty, val))
+    elif val.kind == nkEmpty:
+      # Uninitialized typed declarations get their type default (the
+      # frontend's definite-assignment analysis would otherwise
+      # reject any read, e.g. `var scores: array[int]` then add()).
+      if ty.kind == nkBracket and ty.len > 0 and
+          ty[0].kind == nkIdent and ty[0].ident == "array":
+        val = ast.newNode(nkArray)
+      elif ty.kind == nkIdent:
+        case lowerName(ty.ident)
+        of "int": val = ast.newIntLit(0)
+        of "float": val = ast.newFloatLit(0.0)
+        of "string": val = ast.newStringLit("")
+        of "bool": val = ast.newBoolLit(false)
+        else: discard
+    result.add(ast.newTree(nkIdentDefs, identNode, ty, val))
     if p.curr.kind == tkComma:
       if p.next.kind == tkIdentifier and p.next.col == identNode.col:
         walk p
@@ -538,9 +703,201 @@ proc parseGenericType(p: var Parser, lhs: Node): Node =
     var elem = genericType
     if p.curr is tkLB:
       elem = p.parseGenericType(genericType)
-    result = ast.newNode(nkIndex).add(lhs)
+    result = ast.newNode(nkBracket).add(lhs)
     result.add(elem)
     expectWalk(tkRB)
+
+proc expandGroupedParams(params: Node) =
+  ## Split grouped `nkIdentDefs(a, b, ty, val)` children of a formal
+  ## params (or generic params) node into one defs node per name: the
+  ## frontend's signature resolution reads one name per defs node.
+  if params == nil or params.kind == nkEmpty:
+    return
+  var expanded: seq[Node] = @[]
+  if params.len > 0:
+    expanded.add(params[0]) # return-type slot
+  for i in 1 ..< params.len:
+    let defs = params[i]
+    if defs != nil and defs.kind == nkIdentDefs and defs.len > 1 and
+        defs[1].kind == nkVarTy:
+      # `var` param types (`a: var array[int]`): the frontend has no
+      # nkVarTy annotation; unwrap to the base type (array cells are
+      # shared, so var-array mutation still reaches the caller).
+      var unwrapped: seq[Node] = @[defs[0], defs[1].varType]
+      for j in 2 ..< defs.len:
+        unwrapped.add(defs[j])
+      defs.children = unwrapped
+    if defs != nil and defs.kind == nkIdentDefs and defs.len > 3:
+      let ty = defs[^2]
+      let val = defs[^1]
+      for j in 0 ..< defs.len - 2:
+        expanded.add(ast.newTree(nkIdentDefs, defs[j], ty, val))
+    else:
+      expanded.add(defs)
+  params.children = expanded
+
+proc bodyUsesResult(n: Node): bool =
+  if n == nil:
+    return false
+  if n.kind == nkIdent and n.ident == "result":
+    return true
+  if n.kind in {nkEmpty, nkNil, nkBool, nkInt, nkFloat, nkString, nkIdent}:
+    return false
+  for child in n.children:
+    if bodyUsesResult(child):
+      return true
+  false
+
+
+proc applyGenericDecl(name: Node, genericParams,
+    formalParams, body: Node) =
+  ## Generic proc declaration support: record the declaration in the
+  ## codegen registry (for call-site inference) and substitute type
+  ## parameter types in the signature/body with their constraint
+  ## type (or `any` when unconstrained) so the generic frontend can
+  ## compile the body once with concrete types.
+  if genericParams == nil or genericParams.kind == nkEmpty or
+      genericParams.len == 0 or name == nil or name.kind == nkEmpty:
+    return
+  let procName = if name.kind == nkPostfix and name.len > 1:
+    name[1].ident else: name.ident
+  if procName.len == 0:
+    return
+  var typeParams: seq[tuple[name: string, constraint: Node]] = @[]
+  var substMap: Table[string, Node] = initTable[string, Node]()
+  for defs in genericParams.children:
+    if defs == nil or defs.kind != nkIdentDefs or defs.len == 0:
+      continue
+    var constraint: Node = nil
+    if defs.len > 2 and defs[^2].kind != nkEmpty:
+      constraint = defs[^2]
+    let nameCount = if defs.len > 2: defs.len - 2 else: 1
+    for ni in 0 ..< nameCount:
+      let tname = defs[ni].ident
+      if tname.len == 0:
+        continue
+      typeParams.add((tname, constraint))
+      substMap[tname] = if constraint != nil: constraint
+        else: ast.newIdent("any")
+  if typeParams.len == 0:
+    return
+  proc cloneTypeNode(n: Node): Node =
+    # Deep-copy a type pattern node: the registry keeps the original
+    # (pre-substitution) patterns while the declaration's own nodes
+    # are mutated in place below.
+    if n == nil:
+      return nil
+    result = ast.newNode(n.kind)
+    result.ln = n.ln
+    result.col = n.col
+    if n.kind == nkIdent:
+      result.ident = n.ident
+      return
+    if n.kind in {nkEmpty, nkNil, nkBool, nkInt, nkFloat, nkString,
+        nkRegex, nkVarTy, nkDocComment}:
+      return
+    for child in n.children:
+      result.add(cloneTypeNode(child))
+  var info: DfGenericInfo
+  info.typeParams = typeParams
+  if formalParams != nil and formalParams.len > 0:
+    info.retTy = cloneTypeNode(formalParams[0])
+    for i in 1 ..< formalParams.len:
+      let defs = formalParams[i]
+      info.paramTypes.add(
+        if defs != nil and defs.len > 1: cloneTypeNode(defs[1])
+        else: newEmpty())
+  dfGenericProcs[lowerName(procName)] = info
+  proc substTypeNode(n: Node): Node =
+    if n == nil:
+      return nil
+    if n.kind == nkIdent and n.ident in substMap:
+      return substMap[n.ident]
+    if n.kind == nkBracket:
+      for i in 1 ..< n.len:
+        n.children[i] = substTypeNode(n[i])
+    n
+  proc substTy(holder: Node, idx: int) =
+    if holder == nil or idx < 0 or idx >= holder.len:
+      return
+    holder.children[idx] = substTypeNode(holder[idx])
+  if formalParams != nil and formalParams.len > 0:
+    substTy(formalParams, 0)
+    for i in 1 ..< formalParams.len:
+      substTy(formalParams[i], 1)
+  proc walkBody(n: Node) =
+    if n == nil:
+      return
+    if n.kind == nkIdentDefs and n.len > 2:
+      substTy(n, n.len - 2)
+    if n.kind in {nkEmpty, nkNil, nkBool, nkInt, nkFloat, nkString,
+        nkRegex, nkIdent, nkVarTy, nkDocComment}:
+      return
+    for child in n.children:
+      walkBody(child)
+  walkBody(body)
+
+proc wrapImplicitResult(formalParams, body: Node): Node =
+  ## Implicit `result` support: the generic frontend has no named
+  ## result variable, so declare `result` (typed by the declared
+  ## return type, with a type-appropriate default initializer for
+  ## definite-assignment) at the top of the body and return it at
+  ## the end. Explicit `return` statements keep working unchanged.
+  ## Also lowers parameter defaults to a prologue
+  ## (`if __dfkupIsUndefined(p): p = <default>`) since the frontend
+  ## fills omitted arguments with undefined, and annotates
+  ## result-free unannotated functions as returning void (dfkup
+  ## semantics: no annotation means void, so `return <value>` in
+  ## one is a type error).
+  var retTy = newEmpty()
+  if formalParams != nil and formalParams.len > 0 and
+      formalParams[0].kind != nkEmpty:
+    retTy = formalParams[0]
+  elif not bodyUsesResult(body) and body != nil and
+      body.kind == nkBlock:
+    retTy = ast.newIdent("void")
+    if formalParams != nil and formalParams.len > 0:
+      formalParams[0] = retTy
+  var initNode: Node = ast.newNil()
+  if retTy.kind == nkBracket and retTy.len > 0 and
+      retTy[0].kind == nkIdent and retTy[0].ident == "array":
+    initNode = ast.newNode(nkArray)
+  elif retTy.kind == nkIdent:
+    case retTy.ident
+    of "int": initNode = ast.newIntLit(0)
+    of "float": initNode = ast.newFloatLit(0.0)
+    of "string": initNode = ast.newStringLit("")
+    of "bool": initNode = ast.newBoolLit(false)
+    else: discard
+  let isVoid = retTy.kind == nkIdent and retTy.ident == "void"
+  var prologue: seq[Node] = @[]
+  if not isVoid:
+    prologue.add(ast.newTree(nkVar, ast.newTree(nkBlock,
+      ast.newTree(nkIdentDefs, ast.newIdent("result"), retTy, initNode))))
+  if formalParams != nil:
+    for i in 1 ..< formalParams.len:
+      let defs = formalParams[i]
+      if defs != nil and defs.len > 2 and defs[^1].kind != nkEmpty:
+        let pname = defs[0].ident
+        let guard = ast.newTree(nkIf,
+          ast.newCall(ast.newIdent("__dfkupIsUndefined"),
+            ast.newIdent(pname)),
+          ast.newTree(nkBlock,
+            ast.newInfix(ast.newIdent("="), ast.newIdent(pname),
+              defs[^1])))
+        prologue.add(guard)
+  let retStmt = ast.newTree(nkReturn, ast.newIdent("result"))
+  if body != nil and body.kind == nkBlock:
+    result = ast.newTree(nkBlock,
+      prologue & body.children &
+        (if isVoid: newSeq[Node](0) else: @[retStmt]))
+  elif body != nil and body.kind != nkEmpty:
+    var kids = prologue
+    kids.add(ast.newInfix(ast.newIdent("="), ast.newIdent("result"), body))
+    kids.add(retStmt)
+    result = ast.newTree(nkBlock, kids)
+  else:
+    result = body
 
 proc parseFunctionHead(p: var Parser, isAnon: bool;
                 name, genericParams, formalParams: var Node) =
@@ -572,6 +929,8 @@ proc parseFunctionHead(p: var Parser, isAnon: bool;
     formalParams[0] = p.parseTypeName()
     if p.curr is tkLB:
       formalParams[0] = p.parseGenericType(formalParams[0])
+  expandGroupedParams(formalParams)
+  expandGroupedParams(genericParams)
 
 prefixHandle parseFunction:
   let fnpos = p.curr.col
@@ -582,7 +941,8 @@ prefixHandle parseFunction:
   if p.curr in {tkAssign, tkLC}:
     let fnBlock: Node = p.parseBlock(fnpos, parseFnBlock = true)
     caseNotNil fnBlock:
-      result = ast.newTree(nkProc, name, genericParams, formalParams, fnBlock)
+      applyGenericDecl(name, genericParams, formalParams, fnBlock)
+      result = ast.newTree(nkProc, name, genericParams, formalParams, wrapImplicitResult(formalParams, fnBlock))
   else:
     # forward declaration: function head without body
     result = ast.newTree(nkProc, name, genericParams, formalParams, ast.newEmpty())
@@ -590,13 +950,20 @@ prefixHandle parseFunction:
 
 prefixHandle parseIterator:
   let tokenIterator = p.curr.col
+  block registerIteratorName:
+    # `p.next` is the iterator name at this point (after `iterator`).
+    var nm = p.next.value
+    if nm.len > 0:
+      for i in 1 ..< nm.len: nm[i] = toLowerAscii(nm[i])
+      if nm notin p.iterators: p.iterators.add(nm)
   walk p
   var name, genericParams, formalParams: Node
   parseFunctionHead(p, isAnon = false, name, genericParams, formalParams)
   if p.curr in {tkAssign, tkLC}:
     let fnBlock: Node = p.parseBlock(tokenIterator, parseFnBlock = true)
     caseNotNil fnBlock:
-      result = ast.newTree(nkIterator, name, genericParams, formalParams, fnBlock)
+      applyGenericDecl(name, genericParams, formalParams, fnBlock)
+      result = ast.newTree(nkIterator, name, genericParams, formalParams, wrapImplicitResult(formalParams, fnBlock))
 
 prefixHandle parseCoroutine:
   let coroPos = p.curr.col
@@ -609,7 +976,8 @@ prefixHandle parseCoroutine:
   if p.curr in {tkAssign, tkLC}:
     let fnBlock: Node = p.parseBlock(coroPos, parseFnBlock = true)
     caseNotNil fnBlock:
-      result = ast.newTree(nkCoroutine, name, genericParams, formalParams, fnBlock)
+      applyGenericDecl(name, genericParams, formalParams, fnBlock)
+      result = ast.newTree(nkCoroutine, name, genericParams, formalParams, wrapImplicitResult(formalParams, fnBlock))
 
 prefixHandle parseCall:
   let fnName = ast.newIdent(p.curr.value, p.curr.line, p.curr.col)
@@ -763,13 +1131,13 @@ proc parseEnumBody(p: var Parser, typeIdent: Node, typeDefCol: int): Node =
   ##     apple = "Apple"
   ##     strawberry
   ##
-  ## Fields are collected as `nkEnumField` nodes and hang off the enum's
-  ## `enumFields`; the enum's own identifier stays on `enumName` so
-  ## `Fruits.apple` can be resolved to just this enum's fields later.
+  ## Fields are collected as `nkEnumField` nodes in the enum's
+  ## children after the enum name identifier, so `Fruits.apple` can
+  ## be resolved to just this enum's fields later.
   result = ast.newNode(nkEnumDef)
   result.ln = typeIdent.ln
   result.col = typeIdent.col
-  result.enumName = typeIdent
+  result.add(typeIdent)
   var seen: seq[string]
   while p.curr.kind != tkEof:
     if p.curr.kind == tkIdentifier and p.curr.col > typeDefCol:
@@ -794,12 +1162,13 @@ proc parseEnumBody(p: var Parser, typeIdent: Node, typeDefCol: int): Node =
         walk p
       var field = ast.newNode(nkEnumField)
       # line/column are kept on the node itself so errors and `ast --dumptree`
-      # point at the field as written.
+      # point at the field as written. Field payload lives in children:
+      # [nameIdent, valueString] (generic walkers go through `children`).
       field.ln = fieldLn
       field.col = fieldCol
-      field.fieldName = fieldName
-      field.fieldValue = value
-      result.enumFields.add(field)
+      field.add(ast.newIdent(fieldName, fieldLn, fieldCol))
+      field.add(ast.newStringLit(value))
+      result.add(field)
     else: break
 
 prefixHandle parseTypeDef:
@@ -988,6 +1357,28 @@ proc parseThen(p: var Parser, awaited: Node): Node =
     call.add(awaited)
   ast.newTree(nkThen, awaited, call)
 
+proc dfkDotCall(lhs, rhs: Node): Node =
+  ## `recv.member(args)` parses through the dot branch as
+  ## Dot(recv, Call(member, args)); the frontend shape is
+  ## Call(Dot(recv, member), args). Flatten dot chains
+  ## (`a.b.c(args)` -> Call(Dot(Dot(a, b), c), args)).
+  if rhs == nil or rhs.kind != nkCall or rhs.len < 1:
+    return ast.newTree(nkDot, lhs, rhs)
+  var members: seq[Node] = @[]
+  var base = rhs[0]
+  while base.kind == nkDot:
+    var grown: seq[Node] = @[base[1]]
+    grown.add(members)
+    members = grown
+    base = base[0]
+  var e = ast.newTree(nkDot, lhs, base)
+  for m in members:
+    e = ast.newTree(nkDot, e, m)
+  var kids: seq[Node] = @[e]
+  for i in 1 ..< rhs.len:
+    kids.add(rhs[i])
+  ast.newTree(nkCall, kids)
+
 proc parseExpression(p: var Parser, minPrec = 0): Node =
   var lhs = p.parsePrefix(minPrec)
   caseNotNil lhs:
@@ -1031,7 +1422,7 @@ proc parseExpression(p: var Parser, minPrec = 0): Node =
           caseNotNil rhs:
             return ast.newCall(ast.newIdent("range"), lhs, rhs)
         let rhs = p.parseExpression(minPrec = prec + 1)
-        lhs = ast.newTree(nkDot, lhs, rhs)
+        lhs = dfkDotCall(lhs, rhs)
       else:
         let rhs = p.parseExpression(minPrec = prec)
         lhs = ast.newInfix(ast.newIdent(opStr), lhs, rhs)

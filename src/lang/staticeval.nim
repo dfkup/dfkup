@@ -15,7 +15,7 @@
 #   - `dfkupVersion`(string) the dfkup package version
 # plus the `defined("symbol")` function over machine-derived flags.
 
-import pkg/vancode/interpreter/ast
+import pkg/vancode/frontend/ast
 import ./sysinfo
 
 type

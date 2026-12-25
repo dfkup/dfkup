@@ -10,92 +10,87 @@
 ## Wraps openparser/gettext: load `.mo`/`.po` catalogs and translate
 ## messages, with plural-form support.
 
+import ../transformers
 import std/[json, strutils, tables]
 import pkg/openparser/gettext/[mo, po]
-import pkg/vancode/interpreter/[chunk, sym, value]
-import pkg/vancode/interpreter/stdlib/[syslib, utils]
+import pkg/vancode/abi/value
+import pkg/vancode/frontend/symbols
 
-proc asMo(p: pointer): MoCatalog = cast[MoCatalog](p)
-proc asPo(p: pointer): PoCatalog = cast[PoCatalog](p)
+import ../valuebridge
+import ../vmprocess
 
-proc initLocale*(script: Script, module: Module) =
+proc initLocale*(script: Script, module: Module, p: VmProcess) =
 
-  #
-  # MO catalogs
-  #
 
-  script.addProc(module, "openMo", @[paramDef("path", ttyString)], ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, openMoCatalog(strFlat(args[0])))
-  )
+  add("openMo", @[paramDef("path", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, openMoCatalog(strVal(args[0]))))
 
-  script.addProc(module, "closeMo", @[paramDef("cat", ttyPointer)], ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      var c = asMo(args[0].objectVal.foreign.data)
-      close(c)
-  )
+  add("closeMo", @[paramDef("cat", ttyPointer)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      var c = unwrapForeign[MoCatalog](p, rt, args[0])
+      if c != nil:
+        close(c)
+      emptyValue())
 
-  script.addProc(module, "translateMo",
+  add("translateMo",
     @[paramDef("cat", ttyPointer), paramDef("msgid", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asMo(args[0].objectVal.foreign.data)
-      result = initValue(translate(c, strFlat(args[1])))
-  )
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = unwrapForeign[MoCatalog](p, rt, args[0])
+      newStr(rt, translate(c, strVal(args[1]))))
 
-  script.addProc(module, "ntranslateMo",
+  add("ntranslateMo",
     @[paramDef("cat", ttyPointer), paramDef("singular", ttyString),
       paramDef("plural", ttyString), paramDef("n", ttyInt)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asMo(args[0].objectVal.foreign.data)
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = unwrapForeign[MoCatalog](p, rt, args[0])
       let cc = compileMo(c)
-      result = initValue(ntranslate(cc, strFlat(args[1]), strFlat(args[2]), int(args[3].intVal)))
-  )
+      newStr(rt, ntranslate(cc, strVal(args[1]), strVal(args[2]),
+        int(intVal64(args[3])))))
 
-  script.addProc(module, "pluralIndexMo",
+  add("pluralIndexMo",
     @[paramDef("cat", ttyPointer), paramDef("n", ttyInt)], ttyInt,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asMo(args[0].objectVal.foreign.data)
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = unwrapForeign[MoCatalog](p, rt, args[0])
       let cc = compileMo(c)
-      result = initValue(int64(pluralIndex(cc, int(args[1].intVal))))
-  )
+      newInt(int64(pluralIndex(cc, int(intVal64(args[1]))))))
 
-  #
-  # PO catalogs
-  #
+  add("openPo", @[paramDef("path", ttyString)], ttyPointer,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      p.wrapForeign(rt, openPoCatalog(strVal(args[0]))))
 
-  script.addProc(module, "openPo", @[paramDef("path", ttyString)], ttyPointer,
-    impl = proc (args: StackView, argc: int): Value =
-      result = initValue(tyPointer, openPoCatalog(strFlat(args[0])))
-  )
+  add("closePo", @[paramDef("cat", ttyPointer)], ttyVoid,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = unwrapForeign[PoCatalog](p, rt, args[0])
+      if c != nil:
+        close(c)
+      emptyValue())
 
-  script.addProc(module, "closePo", @[paramDef("cat", ttyPointer)], ttyVoid,
-    impl = proc (args: StackView, argc: int): Value =
-      var c = asPo(args[0].objectVal.foreign.data)
-      close(c)
-  )
-
-  script.addProc(module, "translatePo",
+  add("translatePo",
     @[paramDef("cat", ttyPointer), paramDef("msgid", ttyString)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asPo(args[0].objectVal.foreign.data)
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = unwrapForeign[PoCatalog](p, rt, args[0])
       let cc = compilePo(c)
-      result = initValue(translate(cc, strFlat(args[1])))
-  )
+      newStr(rt, translate(cc, strVal(args[1]))))
 
-  script.addProc(module, "ntranslatePo",
+  add("ntranslatePo",
     @[paramDef("cat", ttyPointer), paramDef("singular", ttyString),
       paramDef("plural", ttyString), paramDef("n", ttyInt)], ttyString,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asPo(args[0].objectVal.foreign.data)
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = unwrapForeign[PoCatalog](p, rt, args[0])
       let cc = compilePo(c)
-      result = initValue(ntranslate(cc, strFlat(args[1]), strFlat(args[2]), int(args[3].intVal)))
-  )
+      newStr(rt, ntranslate(cc, strVal(args[1]), strVal(args[2]),
+        int(intVal64(args[3])))))
 
-  script.addProc(module, "poHeaders", @[paramDef("cat", ttyPointer)], ttyJson,
-    impl = proc (args: StackView, argc: int): Value =
-      let c = asPo(args[0].objectVal.foreign.data)
-      var j = newJObject()
+  add("poHeaders", @[paramDef("cat", ttyPointer)], ttyJson,
+    proc (rt: Runtime, args: StackView, argc: int): Value =
+      let c = unwrapForeign[PoCatalog](p, rt, args[0])
+      var j = newObj(rt)
+      discard pushRoot(rt, j)
       for k, v in parsePoHeaders(c):
-        j[k] = %v
-      result = initValue(j)
-  )
+        let vv = newStr(rt, v)
+        discard pushRoot(rt, vv)
+        j = objSet(rt, j, k, vv)
+        discard popRoot(rt)
+      discard popRoot(rt)
+      j)

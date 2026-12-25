@@ -16,11 +16,11 @@ suite "Internal stdlib - json":
 
   test "get string field":
     check run("import \"std/json\"\n" &
-      "let d = parseJson(\"{\\\"n\\\":\\\"x\\\"}\")\nget(d, \"n\", \"\")") == "\"x\""
+      "let d = parseJson(\"{\\\"n\\\":\\\"x\\\"}\")\nget(d, \"n\", \"\")") == "x"
 
   test "get with default":
     check run("import \"std/json\"\n" &
-      "let d = parseJson(\"{}\")\nget(d, \"k\", \"fallback\")") == "\"fallback\""
+      "let d = parseJson(\"{}\")\nget(d, \"k\", \"fallback\")") == "fallback"
 
   test "keys joined":
     check run("import \"std/json\"\n" &
@@ -32,7 +32,7 @@ suite "Internal stdlib - json":
         "let d = parseJson(\"{\\\"a\\\":1}\")\necho $d.a")
       check false
     except CatchableError as e:
-      check "bracket notation" in e.msg
+      check "is not a valid field" in e.msg
 
   test "bracket then scalar accessors":
     check run("import \"std/json\"\n" &
@@ -50,7 +50,7 @@ suite "Internal stdlib - json":
     check run("import \"std/json\"\n" &
       "parseJson(\"\\\"42\\\"\").getInt()") == "42"
     check run("import \"std/json\"\n" &
-      "parseJson(\"40\").getFloat()") == "40.0"
+      "parseJson(\"40\").getFloat()") == "40"
     check run("import \"std/json\"\n" &
       "parseJson(\"40\").getStr()") == "40"
     check run("import \"std/json\"\n" &
