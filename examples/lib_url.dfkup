@@ -1,0 +1,15 @@
+import "std/url"
+
+let u = parseUrl("https://user:pass@example.com:8080/a/b?q=hello%20world&page=2#frag")
+echo "scheme:    " & u.scheme
+echo "host:      " & u.host
+echo "port:      " & $u.port
+echo "path:      " & u.path
+echo "query q:   " & $u.query["q"]
+echo "fragment:  " & u.fragment
+echo "rebuilt:   " & buildUrl(u)
+echo ""
+echo "join:      " & joinUrl("https://example.com/a/b/c?x=1#f", "../d?y=2")
+echo "built:     " & buildUrl({scheme: "https", host: "example.com", path: "/x", query: {q: "a b"}})
+echo "encoded:   " & percentEncode("a b&c")
+echo "query:     " & queryBuild(queryParse("a=1&b=hello+world"))

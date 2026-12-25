@@ -9,7 +9,7 @@
 ## playground (no Emscripten; pure wasm via the WASI SDK + a JS shim).
 ##
 ## Only the image-linked lowlibs (`system`, `json`, `strings`, `sequtils`,
-## `regex`) are available: the full stdlib is compiled into native
+## `regex`, `url`, `path`) are available: the full stdlib is compiled into native
 ## binaries via `lang/stdlib_all`, but the browser playground does not
 ## link that graph. Filesystem, shell, environment and process builtins are compiled out of
 ## `system` under `-d:wasm` (see `lang/lowlibs/libsystem`), `echo` output
@@ -37,6 +37,8 @@ import ./lowlibs/libjson as internalJson
 import ./lowlibs/libstrings as internalStrings
 import ./lowlibs/libsequtils as internalSequtils
 import ./lowlibs/libregex as internalRegex
+import ./lowlibs/liburl as internalUrl
+import ./lowlibs/libpath as internalPath
 
 import pkg/openparser/json
 
@@ -62,12 +64,12 @@ proc takeOk(output: string): cint =
 
 proc wasmStdlibFactory(p: VmProcess): proc (name: string):
     proc (script: Script, systemModule: Module): Module =
-  ## Serve the five image-linked lowlibs; anything else is unavailable
+  ## Serve the image-linked lowlibs; anything else is unavailable
   ## (the wasm playground does not link `lang/stdlib_all`, so the
   ## loader returns nil and the frontend reports the import error).
   result = proc (name: string):
       proc (script: Script, systemModule: Module): Module =
-    if name notin ["json", "strings", "sequtils", "regex"]:
+    if name notin ["json", "strings", "sequtils", "regex", "url", "path"]:
       return nil
     var cached: Module = nil
     var done = false
@@ -79,6 +81,8 @@ proc wasmStdlibFactory(p: VmProcess): proc (name: string):
         of "json": internalJson.initJson(scr, cached, p)
         of "strings": internalStrings.initStrings(scr, cached, p)
         of "sequtils": internalSequtils.initSequtils(scr, cached, p)
+        of "url": internalUrl.initUrl(scr, cached, p)
+        of "path": internalPath.initPath(scr, cached, p)
         else: internalRegex.initRegex(scr, cached, p)
         done = true
       cached

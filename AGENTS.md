@@ -11,7 +11,7 @@ What it can do:
 - Scripting with typed variables (`var` mutable, `let` immutable, `const` compile-time), functions with return types and generics, first-class calls with positional and named arguments
 - Control flow: `if` / `elif` / `else`, `while`, `for` over ranges and iterators, `break` / `continue`, stackful coroutines via `async func` / `yield` / `await` / `dispatch` / `then`
 - Data: ints, floats, strings (single/double/backtick, `$var` interpolation), arrays, JSON-like objects, enums, generics (`array[int]`, `array[array[int]]`)
-- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`
+- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
 - Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
 - Testing: `dfkup test` runs `tests/**/*.test.kup` (fresh interpreter per file, `pass N/M files` summary); `std/test` provides `test(name, fn)`, `testReport()` and the `isEqual` / `isNotEqual` / `isLessThan` / `isGreaterThan` / `isLessOrEqual` / `isGreaterOrEqual` / `isTrue` / `isFalse` / `isNil` matchers (system `assert` keeps working, so `assert x == true` just works)
@@ -421,7 +421,7 @@ Available modules: `json`, `yaml`, `strings`, `sequtils`, `http`,
 `bson`, `colors`, `qr`, `nanoid`, `llm`, `httpclient`, `xml`, `feed`,
 `ical`, `css`, `svg`, `markdown`, `strongpwd`, `twofa`, `fswatch`,
 `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`,
-`html`, `path`. All of them are compiled into the binary
+`html`, `path`, `url`. All of them are compiled into the binary
 (`src/lang/lowlibs`, wired by `src/lang/stdlib_all.nim`) and initialize
 lazily on the first `import`.
 
@@ -497,6 +497,57 @@ JSON array. Each result is
 | `match` | `match(input, pattern: string): json` | Full-match test |
 | `find` | `find(input, pattern: string): json` | First occurrence |
 | `findAll` | `findAll(input, pattern: string): json` | Every occurrence |
+
+### Built-in Functions: URL and Path
+
+`import "std/url"` first for URLs. `parseUrl` returns a plain
+object `{scheme, kind, user, password, host, port, path, query,
+fragment, segments, raw}`; `port` is 0 when absent, `query` values
+are percent-decoded (`+` counts as a space), and repeated query
+keys keep the last value. `buildUrl` takes the same object shape
+(an object literal works) and re-encodes the query. `joinUrl`
+resolves a reference against a base per RFC 3986.
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `parseUrl` | `parseUrl(s: string): object` | Parse a URL into an object |
+| `buildUrl` | `buildUrl(u: object): string` | Serialize a URL object |
+| `isUrl` | `isUrl(s: string): bool` | URL (vs local path) check |
+| `defaultPort` | `defaultPort(scheme: string): int` | Well-known port, 0 if none |
+| `joinUrl` | `joinUrl(base, rel: string): string` | Resolve `rel` against `base` |
+| `queryParse` | `queryParse(s: string): object` | Query string to object |
+| `queryBuild` | `queryBuild(obj: object): string` | Object to query string |
+| `percentEncode` | `percentEncode(s: string): string` | Percent-encode unreserved set |
+| `percentDecode` | `percentDecode(s: string): string` | Decode `%XX` escapes |
+
+`import "std/path"` first for paths. `parsePath` plus the
+`pathXxx(p)` accessors parse local paths and URLs uniformly
+(compatibility API). The string helpers are pure string ops with
+no filesystem access (`system` owns I/O-flavored path functions
+like `joinPath` and `absolutePath`).
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `parsePath` | `parsePath(s: string): pointer` | Parse a local path or URL |
+| `pathKind` | `pathKind(p: pointer): string` | `pkLocal`/`pkWeb`/etc. |
+| `pathScheme` | `pathScheme(p: pointer): string` | URL scheme, "" for local |
+| `pathHost` | `pathHost(p: pointer): string` | URL host, "" for local |
+| `pathPort` | `pathPort(p: pointer): int` | URL port, 0 if absent |
+| `pathQuery` | `pathQuery(p: pointer): string` | Raw query string |
+| `pathFragment` | `pathFragment(p: pointer): string` | URL fragment |
+| `pathExt` | `pathExt(p: pointer): string` | Extension of last segment |
+| `pathSegments` | `pathSegments(p: pointer): string` | Segments joined with `/` |
+| `pathParts` | `pathParts(p: pointer): array` | Segments as an array |
+| `pathRaw` | `pathRaw(p: pointer): string` | Original input string |
+| `pathToString` | `pathToString(p: pointer): string` | Serialize back to a string |
+| `pathIsAbsolute` | `pathIsAbsolute(p: pointer): bool` | Local-path absolute check |
+| `splitPath` | `splitPath(s: string): array` | Segments of a path string |
+| `normalizePath` | `normalizePath(p: string): string` | Clean `.`/`..`/separators |
+| `relativePath` | `relativePath(fromDir, toPath: string): string` | Path relative to a directory |
+| `pathName` | `pathName(p: string): string` | Final segment |
+| `pathDir` | `pathDir(p: string): string` | Everything before final segment |
+| `pathExtOf` | `pathExtOf(p: string): string` | Extension without the dot |
+| `isAbsolutePath` | `isAbsolutePath(p: string): bool` | Leading `/` or drive letter |
 
 ### CLI Usage
 

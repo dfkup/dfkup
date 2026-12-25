@@ -49,6 +49,7 @@ from ./lowlibs/libcss import initCss
 from ./lowlibs/liblocale import initLocale
 from ./lowlibs/libxml import initXml
 from ./lowlibs/libpath import initPath
+from ./lowlibs/liburl import initUrl
 from ./lowlibs/libyaml import initYaml
 from ./lowlibs/libvcard import initVcard
 from ./lowlibs/libfeed import initFeed
@@ -89,6 +90,7 @@ registerStdlib("css", initCss)
 registerStdlib("locale", initLocale)
 registerStdlib("xml", initXml)
 registerStdlib("path", initPath)
+registerStdlib("url", initUrl)
 registerStdlib("yaml", initYaml)
 registerStdlib("vcard", initVcard)
 registerStdlib("feed", initFeed)

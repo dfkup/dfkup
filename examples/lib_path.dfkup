@@ -18,3 +18,10 @@ echo ""
 echo "local path: " & pathToString(lp)
 echo "segments:   " & pathSegments(lp)
 echo "ext:        " & pathExt(lp)
+echo ""
+echo "normalize:  " & normalizePath("a//b/./c/../d")
+echo "relative:   " & relativePath("/a/b/c", "/a/d/e")
+echo "name:       " & pathName("/usr/local/bin/dfkup")
+echo "dir:        " & pathDir("/usr/local/bin/dfkup")
+echo "extOf:      " & pathExtOf("archive.tar.gz")
+echo "parts:      " & $splitPath("/a/b/c.txt")
