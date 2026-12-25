@@ -287,7 +287,7 @@ when isMainModule and not defined(napibuild):
 
   proc printHelp() =
     echo grey("A tiny scripting language. Enjoyable, easy to learn and work with so you don't f*ck up")
-    echo grey("  (c) OpenPeeps | LGPL-3.0-or-later License")
+    echo grey("  (c) OpenPeeps | MIT License")
     echo grey("  Build Version: " & versionStr)
     echo ""
     echo "usage: dfkup <command> [args] [options]"

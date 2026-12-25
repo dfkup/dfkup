@@ -1,7 +1,7 @@
 <p align="center">
   <img src="https://raw.githubusercontent.com/dfkup/dfkup/main/.github/dfkup_logo.svg" alt=“dfkup logo" width="140px"><br>
   A fast scripting language<br>
-  Typed &bullet; Stack-based VM &bullet; JIT Compiler
+  Typed &bullet; Register-based VM &bullet; JIT Compiler
 </p>
 
 <p align="center">
@@ -17,22 +17,24 @@
 This is DFkup, /diː ɛf kʌp/ (or simply: "dee-ef-cup") &bullet; A functional, indent-based, scripting language, designed to be enjoyable, easy to learn and work with so you **don't f*ck up!**
 
 ## Key Features
-- Interpreted language with runtime type checking
-- Compiled to bytecode and executed on a Stack-based Virtual Machine
-- JIT Compilation [powered by DynASM JIT](https://github.com/nimbase/dynasm-nim) assembling code at runtime!
+- Statically typed: type mismatches, unknown fields and bad calls are caught before your script runs
+- Compiled to bytecode and executed on a register-based Virtual Machine
+- JIT compilation that is always on — scripts start in milliseconds and hot loops get faster as they run
 - Pratt parser for expressive and flexible syntax
 - **Compilation policy** settings to restrict features: deny std modules, `for` loops, conditionals, or any other language construct
-- Control flow: `if`/`elif`/`else`, `for` loops, `while` loops
-- Variable declarations: `var` (mutable), `const` (compile-time)
-- Function definitions with named parameters, `return` types, and **generics** (`[T]`, `[T: string]`, `[T: array[string]]`, `[T: string, X: int]`)
-- First-class function calls with positional and named arguments
+- Control flow: `if`/`elif`/`else`, `for` loops, `while` loops, `break` / `continue`
+- Stackful coroutines with `async func`, `yield`, `await`, `dispatch` and `then`, so generators and cooperative multitasking just work
+- Variable declarations: `var` (mutable), `let` (immutable), `const` (compile-time)
+- Function definitions with named parameters, `return` types, and **generics** (`[T]`, `[T: string]`, `[T: array[string]]`, `[T: string, X: int]`) — constraints are checked at the call site
+- First-class function calls with positional and named arguments, plus UFCS (`recv.method(args)`) when it reads better
 - Data literals: integers, floats, strings (single/double/triple-quoted, backtick)
-- String interpolation with $var syntax
-- Array and object storage (JSON-like) literals
+- String interpolation with $var syntax, and string concatenation with `&`
+- Arrays (nested ones too, like `array[array[int]]`) and JSON-like object literals, plus named object types and `enum`s
 - Built-in JSON support: parse, dump, pretty-print, field access
+- A standard library of 39 `std/*` modules compiled into the single `dfkup` binary and loaded lazily on first `import`
 - Doc comments (`##`) and line comments (`#`)
 - Built-in DFS (depth-first search) package manager (same engine used at [pkg/clue](https://github.com/openpeeps/clue))
-- Powered by [VanCode language framework](https://github.com/openpeeps/vancode)
+- Powered by the register-based [VanCode backend](https://github.com/openpeeps/vancode), compiled in-process — one binary, no sidecar libraries
 - Written in [Nim](https://github.com/nim-lang/nim)
 
 ### Installation
@@ -41,7 +43,7 @@ You need Nim.
 ### CLI usage
 ```
 A tiny scripting language. Enjoyable, easy to learn and work with so you don't f*ck up
-  (c) OpenPeeps | LGPL-3.0-or-later License
+  (c) OpenPeeps | MIT License
   Build Version: 0.1.0
 
 usage: dfkup <command> [args] [options]
@@ -227,9 +229,6 @@ Exported functions carry the `*` marker (`func shout*(s: string): string`).
 Multi-language benchmark results live in [benchmarks/README.md](./benchmarks/README.md).
 
 
-### Notes
-DFkup runs on the register-based VanCode backend (vanjit), compiled in-process into the single `dfkup` binary. The JIT compiler is always on (there is no `--nojit` switch); on wasm32 it declines and the interpreter runs. JSON values are plain object/array cells, so `echo` of a JSON-origin value uses dfkup object syntax (`{a: 1}`); use `dumpJson` for compact JSON output.
-
 ## Roadmap
 - [x] Lexer (`tests/test_lexer.nim`)
 - [x] Parser with AST output (`dfkup ast`, `tests/test_parser.nim`)
@@ -248,5 +247,5 @@ DFkup runs on the register-based VanCode backend (vanjit), compiled in-process i
 - 👋 Wanna help? [Fork it!](https://github.com/dfkup/dfkup/fork)
 
 ### 🎩 License
-LGPLv3 license. [Made by Humans from OpenPeeps](https://github.com/openpeeps).<br>
+MIT license. [Made by Humans from OpenPeeps](https://github.com/openpeeps).<br>
 Copyright OpenPeeps & Contributors &mdash; All rights reserved.
