@@ -696,7 +696,7 @@ fn __dbCompileCond(dialect: string, col: string, cond, params): string =
   if cond == nil:
     return c & " IS NULL"
   if not __dbIsObject(cond):
-    params.add(cond)
+    add(params, cond)
     return c & " = " & __dbPlaceholder(dialect, len(params))
   let keys = __dbObjKeys(cond)
   if len(keys) == 0:
@@ -711,7 +711,7 @@ fn __dbCompileCond(dialect: string, col: string, cond, params): string =
       if not __dbIsArray(v) or len(v) == 0:
         __dbFail("db.table: `" & op & "` needs a non-empty array")
       if len(v) == 1:
-        params.add(v[0])
+        add(params, v[0])
         if op == "in":
           frag = c & " IN (" & __dbPlaceholder(dialect, len(params)) & ")"
         else:
@@ -720,7 +720,7 @@ fn __dbCompileCond(dialect: string, col: string, cond, params): string =
         var ors = ""
         var j = 0
         while j < len(v):
-          params.add(v[j])
+          add(params, v[j])
           if j > 0:
             ors = ors & " OR "
           ors = ors & c & " = " & __dbPlaceholder(dialect, len(params))
@@ -737,7 +737,7 @@ fn __dbCompileCond(dialect: string, col: string, cond, params): string =
       let sqlOp = __dbOpSql(op)
       if len(sqlOp) == 0:
         __dbFail("db.table: unknown operator `" & op & "` (eq, ne, gt, gte, lt, lte, like, ilike, in, notIn)")
-      params.add(v)
+      add(params, v)
       frag = c & " " & sqlOp & " " & __dbPlaceholder(dialect, len(params))
     if i > 0:
       parts = parts & " AND "
@@ -756,7 +756,7 @@ fn __dbWhereClause(b: DbBuilder, dialect: string, params): string =
       let ps = __dbObjGet(w, "params")
       var pi = 0
       while pi < len(ps):
-        params.add(ps[pi])
+        add(params, ps[pi])
         pi = pi + 1
       frag = "(" & __dbObjGet(w, "raw") & ")"
     else:
@@ -809,7 +809,7 @@ fn __dbBuilderToSQL(b: DbBuilder, dialectIn: string): any =
         let cn = cols[ci]
         if not __dbObjHas(rows[r], cn):
           __dbFail("db.table.insert: row " & $r & " misses `" & cn & "`")
-        params.add(__dbObjGet(rows[r], cn))
+        add(params, __dbObjGet(rows[r], cn))
         if ci > 0:
           groups = groups & ", "
         groups = groups & __dbPlaceholder(dialect, len(params))
@@ -826,7 +826,7 @@ fn __dbBuilderToSQL(b: DbBuilder, dialectIn: string): any =
     var si = 0
     while si < len(keys):
       let k = keys[si]
-      params.add(__dbObjGet(patch, k))
+      add(params, __dbObjGet(patch, k))
       if si > 0:
         sets = sets & ", "
       sets = sets & __dbIdent(k) & " = " & __dbPlaceholder(dialect, len(params))
@@ -970,13 +970,13 @@ fn where*(b: DbBuilder, cond: any, params: array[any] = []): DbBuilder =
     var w = __dbNewObj()
     w = __dbObjSet(w, "raw", cond)
     w = __dbObjSet(w, "params", params)
-    b.wheres.add(w)
+    add(b.wheres, w)
     return b
   if not __dbIsObject(cond):
     __dbFail("db.table.where: type mismatch parameter: `cond`. Got `" & __dbTypeName(cond) & "`, expected `object`")
   var w2 = __dbNewObj()
   w2 = __dbObjSet(w2, "obj", cond)
-  b.wheres.add(w2)
+  add(b.wheres, w2)
   return b
 
 fn select*(b: DbBuilder, cols): DbBuilder =
@@ -1002,7 +1002,7 @@ fn orderBy*(b: DbBuilder, col: string, dir: string = "asc"): DbBuilder =
   var o = __dbNewObj()
   o = __dbObjSet(o, "col", col)
   o = __dbObjSet(o, "dir", d)
-  b.orders.add(o)
+  add(b.orders, o)
   return b
 
 fn limit*(b: DbBuilder, n): DbBuilder =
@@ -1024,7 +1024,7 @@ fn join*(b: DbBuilder, kind: string, table: string, on: string): DbBuilder =
   j = __dbObjSet(j, "kind", kind)
   j = __dbObjSet(j, "table", table)
   j = __dbObjSet(j, "on", on)
-  b.joins.add(j)
+  add(b.joins, j)
   return b
 
 fn insert*(b: DbBuilder, row): DbBuilder =
@@ -1111,7 +1111,7 @@ fn __dbMakeGetter(inst, rel): any =
       var out = []
       var i = 0
       while i < len(r.rows):
-        out.add(__dbWrapInstance(other, r.rows[i]))
+        add(out, __dbWrapInstance(other, r.rows[i]))
         i = i + 1
       return out
     let fk2 = __dbObjGet(rel, "fk")
@@ -1225,7 +1225,7 @@ fn allSync*(m: DbModel): any =
   var out = []
   var ai = 0
   while ai < len(r.rows):
-    out.add(__dbWrapInstance(m, r.rows[ai]))
+    add(out, __dbWrapInstance(m, r.rows[ai]))
     ai = ai + 1
   return out
 
@@ -1271,7 +1271,7 @@ fn allSync*(w: DbModelWhere): any =
   var out = []
   var ai = 0
   while ai < len(r.rows):
-    out.add(__dbWrapInstance(w.model, r.rows[ai]))
+    add(out, __dbWrapInstance(w.model, r.rows[ai]))
     ai = ai + 1
   return out
 
@@ -1289,7 +1289,7 @@ fn hasMany*(m: DbModel, other: DbModel, opts = nil): DbModel =
   rel = __dbObjSet(rel, "model", other)
   rel = __dbObjSet(rel, "fk", fk)
   rel = __dbObjSet(rel, "getter", getter)
-  m.relations.add(rel)
+  add(m.relations, rel)
   return m
 
 fn belongsTo*(m: DbModel, other: DbModel, opts = nil): DbModel =
@@ -1303,7 +1303,7 @@ fn belongsTo*(m: DbModel, other: DbModel, opts = nil): DbModel =
   rel = __dbObjSet(rel, "model", other)
   rel = __dbObjSet(rel, "fk", fk)
   rel = __dbObjSet(rel, "getter", getter)
-  m.relations.add(rel)
+  add(m.relations, rel)
   return m
 
 fn defineModel*(db: pointer, name: string, opts): DbModel =
@@ -1368,12 +1368,12 @@ fn __dbMigrateSyncImpl(db: pointer, migrations): any =
   var done = []
   var i = 0
   while i < len(r.rows):
-    done.add(r.rows[i].version)
+    add(done, r.rows[i].version)
     i = i + 1
   var ordered = []
   var mi = 0
   while mi < len(migrations):
-    ordered.add(migrations[mi])
+    add(ordered, migrations[mi])
     mi = mi + 1
   var a = 1
   while a < len(ordered):
@@ -1407,7 +1407,7 @@ fn __dbMigrateSyncImpl(db: pointer, migrations): any =
         discard __dbExecSync(db, steps[si], [])
         si = si + 1
       discard __dbExecSync(db, "INSERT INTO _dfkup_migrations (version) VALUES (" & __dbPlaceholder(__dbDialect(db), 1) & ")", [ver])
-      applied.add(ver)
+      add(applied, ver)
     k = k + 1
   return applied
 
