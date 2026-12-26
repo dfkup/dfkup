@@ -1,0 +1,31 @@
+import "std/ws"
+import "std/strings"
+
+# WebSocket client for examples/lib_ws_server.dfkup. Sends a text
+# message, prints the echo, then closes cleanly.
+
+var cli = newWsClient(5, 200, 2000)
+
+fn onOpen(conn: pointer) =
+  echo "connected"
+  wsSend(conn, "hello ws")
+
+fn onMessage(conn: pointer, kind: string, data: string) =
+  echo "got " & kind & ": " & data
+  if startsWith(data, "echo:"):
+    wsClose(conn, 1000, "bye")
+
+fn onClose(conn: pointer, code: int, reason: string) =
+  echo "closed (code=" & $code & ", reason=\"" & reason & "\")"
+  wsClientClose(cli)
+
+fn onError(conn: pointer, err: string) =
+  echo "error: " & err
+
+wsClientOnOpen(cli, onOpen)
+wsClientOnMessage(cli, onMessage)
+wsClientOnClose(cli, onClose)
+wsClientOnError(cli, onError)
+discard wsClientConnect(cli, "ws://127.0.0.1:9001/chat")
+wsClientRun(cli)
+echo "done"

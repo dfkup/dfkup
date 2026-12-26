@@ -11,7 +11,7 @@ What it can do:
 - Scripting with typed variables (`var` mutable, `let` immutable, `const` compile-time), functions with return types and generics, first-class calls with positional and named arguments
 - Control flow: `if` / `elif` / `else`, `while`, `for` over ranges and iterators, `break` / `continue`, stackful coroutines via `async func` / `yield` / `await` / `dispatch` / `then`
 - Data: ints, floats, strings (single/double/backtick, `$var` interpolation), arrays, JSON-like objects, enums, generics (`array[int]`, `array[array[int]]`)
-- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`
+- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`, `ws`
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
 - Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
 - Testing: `dfkup test` runs `tests/**/*.test.kup` (fresh interpreter per file, `pass N/M files` summary); `std/test` provides `test(name, fn)`, `testReport()` and the `isEqual` / `isNotEqual` / `isLessThan` / `isGreaterThan` / `isLessOrEqual` / `isGreaterOrEqual` / `isTrue` / `isFalse` / `isNil` matchers (system `assert` keeps working, so `assert x == true` just works)
@@ -421,7 +421,7 @@ Available modules: `json`, `yaml`, `strings`, `sequtils`, `http`,
 `bson`, `colors`, `qr`, `nanoid`, `llm`, `httpclient`, `xml`, `feed`,
 `ical`, `css`, `svg`, `markdown`, `strongpwd`, `twofa`, `fswatch`,
 `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`,
-`html`, `path`, `url`. All of them are compiled into the binary
+`html`, `path`, `url`, `ws`. All of them are compiled into the binary
 (`src/lang/lowlibs`, wired by `src/lang/stdlib_all.nim`) and initialize
 lazily on the first `import`.
 
@@ -506,7 +506,8 @@ fragment, segments, raw}`; `port` is 0 when absent, `query` values
 are percent-decoded (`+` counts as a space), and repeated query
 keys keep the last value. `buildUrl` takes the same object shape
 (an object literal works) and re-encodes the query. `joinUrl`
-resolves a reference against a base per RFC 3986.
+resolves a reference against a base per RFC 3986. The `ws://` and
+`wss://` schemes are accepted and round-trip through `buildUrl`.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
@@ -548,6 +549,47 @@ like `joinPath` and `absolutePath`).
 | `pathDir` | `pathDir(p: string): string` | Everything before final segment |
 | `pathExtOf` | `pathExtOf(p: string): string` | Extension without the dot |
 | `isAbsolutePath` | `isAbsolutePath(p: string): bool` | Leading `/` or drive letter |
+
+### Built-in Functions: WebSocket
+
+`import "std/ws"` first. Callback driven over powpow. Setters take
+script functions; the blocking calls (`wsServe`, `wsClientRun`)
+drive the event loop on the calling thread and re-enter script
+callbacks. A callback that raises stops the loop and the error is
+re-raised from the blocking call. Callback signatures:
+`onOpen(fn(conn))`, `onMessage(fn(conn, kind, data))` with kind one
+of `"text"`, `"binary"`, `"ping"`, `"pong"`, `"close"`,
+`onClose(fn(conn, code, reason))`, `onError(fn(conn, err))`.
+`conn` is an opaque pointer value passed to the `wsSend*` family.
+`wsStop` is safe to call from a callback (deferred internally).
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `newWsServer` | `newWsServer(): pointer` | Standalone WS server |
+| `wsOnOpen` | `wsOnOpen(srv, fn)` | Server connect callback |
+| `wsOnMessage` | `wsOnMessage(srv, fn)` | Server message callback |
+| `wsOnClose` | `wsOnClose(srv, fn)` | Server close callback |
+| `wsOnError` | `wsOnError(srv, fn)` | Server error callback |
+| `wsListen` | `wsListen(srv, address, port)` / `wsListen(srv, port)` | Bind (port form: 0.0.0.0) |
+| `wsServe` | `wsServe(srv)` | Block serving until `wsStop` |
+| `wsStop` | `wsStop(srv)` | Stop serving (deferred, callback-safe) |
+| `newWsClient` | `newWsClient(): pointer` | WS client, default retry policy |
+| `newWsClient` | `newWsClient(maxRetries, backoffStartMs, backoffMaxMs)` | WS client with retry policy |
+| `wsClientOnOpen` | `wsClientOnOpen(cli, fn)` | Client open callback |
+| `wsClientOnMessage` | `wsClientOnMessage(cli, fn)` | Client message callback |
+| `wsClientOnClose` | `wsClientOnClose(cli, fn)` | Client close callback |
+| `wsClientOnError` | `wsClientOnError(cli, fn)` | Client error callback |
+| `wsClientConnect` | `wsClientConnect(cli, url): bool` | Arm a ws:// or wss:// connect |
+| `wsClientRun` | `wsClientRun(cli)` | Block until close or retries exhausted |
+| `wsClientClose` | `wsClientClose(cli)` | Deliberate shutdown |
+| `wsClientIsConnected` | `wsClientIsConnected(cli): bool` | Handshake done and open |
+| `wsClientSend` | `wsClientSend(cli, text)` | Text frame on current session |
+| `wsSend` | `wsSend(conn, text)` | Text frame (server or client conn) |
+| `wsSendBinary` | `wsSendBinary(conn, data)` | Binary frame |
+| `wsPing` | `wsPing(conn)` / `wsPing(conn, data)` | Ping frame |
+| `wsPong` | `wsPong(conn)` / `wsPong(conn, data)` | Pong frame |
+| `wsClose` | `wsClose(conn)` / `wsClose(conn, code)` / `wsClose(conn, code, reason)` | Close frame |
+| `wsIsOpen` | `wsIsOpen(conn): bool` | Connection established |
 
 ### CLI Usage
 

@@ -1,0 +1,33 @@
+import "std/ws"
+
+# Standalone WebSocket echo server. Run this first, then
+# examples/lib_ws_client.dfkup in another terminal:
+#   dfkup run examples/lib_ws_server.dfkup
+#   dfkup run examples/lib_ws_client.dfkup
+
+var srv = newWsServer()
+
+fn onOpen(conn: pointer) =
+  echo "client connected"
+  wsSend(conn, "welcome")
+
+fn onMessage(conn: pointer, kind: string, data: string) =
+  echo "got " & kind & ": " & data
+  if kind == "text":
+    wsSend(conn, "echo: " & data)
+
+fn onClose(conn: pointer, code: int, reason: string) =
+  echo "client disconnected (code=" & $code & ")"
+  wsStop(srv)
+
+fn onError(conn: pointer, err: string) =
+  echo "error: " & err
+
+wsOnOpen(srv, onOpen)
+wsOnMessage(srv, onMessage)
+wsOnClose(srv, onClose)
+wsOnError(srv, onError)
+wsListen(srv, "127.0.0.1", 9001)
+echo "listening on ws://127.0.0.1:9001"
+wsServe(srv)
+echo "done"
