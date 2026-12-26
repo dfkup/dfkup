@@ -7,9 +7,7 @@
 
 ## `std/html` — HTML parsing for dfkup.
 
-import std/[strutils]
 import pkg/openparser/html
-import ../transformers
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

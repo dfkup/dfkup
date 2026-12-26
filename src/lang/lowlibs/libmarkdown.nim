@@ -5,7 +5,6 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import ../transformers
 import std/[json, options, strutils, tables]
 import pkg/marvdown
 import pkg/marvdown/parser

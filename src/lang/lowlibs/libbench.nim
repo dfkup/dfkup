@@ -15,7 +15,6 @@
 ##   advances while this process runs, so it excludes time the OS
 ##   scheduled away (useful next to wall time to spot contention).
 import std/[monotimes, times]
-import ../transformers
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

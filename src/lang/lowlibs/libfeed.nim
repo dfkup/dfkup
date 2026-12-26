@@ -5,7 +5,6 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import ../transformers
 import std/[json, options]
 import pkg/openparser/feed
 import pkg/vancode/abi/value

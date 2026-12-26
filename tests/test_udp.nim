@@ -1,4 +1,4 @@
-import std/[unittest, strutils, os]
+import std/unittest
 import pkg/powpow/loop
 import pkg/powpow/net/common
 import pkg/powpow/net/udp
@@ -56,7 +56,7 @@ proc udpPeerClientBody(port: int) =
       elif m == "echo:bye":
         sock.close()
         loop.stop())
-  var arm: proc() {.closure.}
+  var arm {.cursor.}: proc() {.closure.}
   arm = proc() =
     discard loop.addTimer(100) do (id: int):
       if not echoed:

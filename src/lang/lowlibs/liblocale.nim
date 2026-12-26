@@ -10,8 +10,7 @@
 ## Wraps openparser/gettext: load `.mo`/`.po` catalogs and translate
 ## messages, with plural-form support.
 
-import ../transformers
-import std/[json, strutils, tables]
+import std/tables
 import pkg/openparser/gettext/[mo, po]
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols

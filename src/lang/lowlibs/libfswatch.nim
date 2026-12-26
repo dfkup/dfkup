@@ -5,7 +5,6 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import ../transformers
 import std/[json, tables]
 import pkg/powpow/loop as powLoop
 import pkg/powpow/fswatch

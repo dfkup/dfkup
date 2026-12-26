@@ -1,4 +1,3 @@
-import ../transformers
 import std/[json, asyncdispatch, uri]
 import pkg/chopchop/[types, browser, page, element, context, locator]
 import pkg/vancode/abi/value

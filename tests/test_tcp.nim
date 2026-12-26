@@ -1,4 +1,4 @@
-import std/[unittest, strutils, os]
+import std/[unittest, os]
 import pkg/powpow/loop
 import pkg/powpow/net/tcp
 import ../src/dfkup

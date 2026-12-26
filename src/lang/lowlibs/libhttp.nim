@@ -15,8 +15,6 @@
 # from `listen`. Routing is the script's job (match on path); a
 # router can be written in dfkup when needed.
 
-import ../transformers
-import std/strutils
 import std/httpcore except HttpMethod
 import pkg/powpow
 import pkg/vancode/abi/value

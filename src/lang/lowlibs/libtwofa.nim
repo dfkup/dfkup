@@ -5,7 +5,6 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import ../transformers
 import std/[strutils]
 import pkg/twofa
 import pkg/twofa/[otp, base32]

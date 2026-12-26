@@ -24,8 +24,7 @@
 ## when anything failed - `dfkup test` calls it automatically after each
 ## file, `dfkup run` leaves it to the script.
 
-import ../transformers
-import std/[os, strutils, tables, terminal]
+import std/[os, strutils, terminal]
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

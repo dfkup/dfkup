@@ -39,7 +39,6 @@
 #   ecPublicKeyToHex    curve . x . y
 #   ecPrivateKeyToHex   curve . d
 
-import ../transformers
 import std/[strutils, options]
 import pkg/bigints
 import pkg/nimcypher/[utils, secret, hash, encrypt, aes, sign, password]

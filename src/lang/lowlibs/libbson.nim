@@ -5,7 +5,6 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import ../transformers
 import pkg/openparser/bson
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols

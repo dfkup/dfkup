@@ -1,5 +1,7 @@
 import std/unittest
+{.push warning[UnusedImport]: off.}
 import ../src/lang/transformers
+{.pop.}
 import pkg/vancode/frontend/ast
 import ../src/lang/parser
 import ../src/lang/staticeval

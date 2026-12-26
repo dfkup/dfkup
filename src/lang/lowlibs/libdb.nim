@@ -20,7 +20,6 @@
 # postgres `$1..$n`), never interpolated. BLOB cells surface as
 # dfkup byte strings.
 
-import ../transformers
 import std/[math, options, strutils]
 import pkg/db_connector/sqlite3
 import pkg/openparser/sql
@@ -28,7 +27,7 @@ import ./libdbpg
 import pkg/vancode/abi/value
 import pkg/vancode/ffi/client
 import pkg/vancode/ffi/loader
-import pkg/vancode/frontend/[ast, script, symbols]
+import pkg/vancode/frontend/[ast, symbols]
 
 import ../parser
 import ../valuebridge

@@ -7,7 +7,6 @@
 
 ## `std/fuzzy` — fuzzy string matching for dfkup.
 
-import ../transformers
 import std/[json, strutils]
 import pkg/openparser/fuzzy
 import pkg/vancode/abi/value

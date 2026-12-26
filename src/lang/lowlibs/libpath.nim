@@ -15,7 +15,6 @@
 ## pathExtOf, isAbsolutePath, splitPath) are pure string ops: no
 ## filesystem access, which stays in `system`.
 
-import ../transformers
 import std/[strutils, options]
 import pkg/openparser/path
 import pkg/openparser/json

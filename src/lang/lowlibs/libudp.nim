@@ -16,8 +16,6 @@
 # Callback signature (script side):
 #   onData: fn(sender, data)   sender is "ip:port" (IPv6 bracketed)
 
-import ../transformers
-import std/[strutils]
 import pkg/powpow/loop
 import pkg/powpow/net/common
 import pkg/powpow/net/tcp

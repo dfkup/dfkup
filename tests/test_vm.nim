@@ -1,9 +1,12 @@
 import std/[unittest, options, tables]
+{.push warning[UnusedImport]: off.}
 import ../src/lang/transformers
-import ../src/lang/transformers
+{.pop.}
 import pkg/vancode/abi/[instr, value]
+{.push warning[UnusedImport]: off.}
 import pkg/vancode/backend/embed
-import pkg/vancode/frontend/[ast, codegen, script, symbols]
+{.pop.}
+import pkg/vancode/frontend/[ast, codegen, symbols]
 import pkg/vancode/ffi/loader
 import ../src/lang/[parser, stdlib_loader, valuebridge, vmprocess]
 import ../src/lang/lowlibs/libsystem
@@ -29,7 +32,7 @@ proc exec(code: string): Value =
   if status == runUncaughtThrow:
     raise newException(ValueError,
       displayValue(lastProcess.session.rt, res))
-  if status notin {runDone, runReturn}:
+  if status != runDone and status != runReturn:
     raise newException(ValueError,
       "execution failed (status " & $status & ")")
   result = res

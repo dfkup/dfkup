@@ -1,8 +1,10 @@
-import std/[options, os, tempfiles, unittest]
+import std/[os, tempfiles, unittest]
 import pkg/openparser/json
 # Must precede everything dfkup-side: voodoo registers the NodeKind
 # extension (nkEnumDef...) for modules compiled after this import.
+{.push warning[UnusedImport]: off.}
 import ../src/lang/transformers
+{.pop.}
 import ../src/pkg/[pkginit, pkgman, pkgmanifest]
 import ../src/dfkup
 

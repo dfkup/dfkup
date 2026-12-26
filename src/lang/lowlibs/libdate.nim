@@ -10,8 +10,7 @@
 ## Built on Nim's `std/times`: a `date` value is an `int64` epoch
 ## timestamp (seconds since 1970-01-01 00:00:00 UTC).
 
-import ../transformers
-import std/[strutils, times]
+import std/times
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

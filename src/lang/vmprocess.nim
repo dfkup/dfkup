@@ -24,12 +24,11 @@
 
 import std/[os, tables]
 
-import ./transformers
 import pkg/vancode/abi/[instr, types, value]
 import pkg/vancode/backend/code
 from pkg/vancode/backend/heap import functionCode
 import pkg/vancode/ffi/[client, loader]
-import pkg/vancode/frontend/[codegen, compiler, script, symbols]
+import pkg/vancode/frontend/[codegen, compiler, symbols]
 
 import ./valuebridge
 

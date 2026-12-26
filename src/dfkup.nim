@@ -5,12 +5,16 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import std/[algorithm, options, os, osproc, pathnorm, strformat, strutils, tables]
+{.push warning[UnusedImport]: off.}
+import std/[algorithm, options, os, osproc, strformat, strutils, tables]
+{.pop.}
 
 import ./lang/transformers
 export transformers
 import pkg/vancode/abi/[instr, value]
-import pkg/vancode/backend/embed
+{.push warning[UnusedImport]: off.}
+import pkg/vancode/backend/embed  # static-link TU for the C API
+{.pop.}
 import pkg/vancode/frontend/[ast, codegen, resolver, script, symbols]
 import pkg/vancode/ffi/loader
 
@@ -30,9 +34,13 @@ import ./lang/valuebridge
 import ./lang/vmprocess
 import ./lang/[parser]
 import ./lang/stdlib_loader
-import ./lang/stdlib_all
+{.push warning[UnusedImport]: off.}
+import ./lang/stdlib_all  # registration side effects (see below)
+{.pop.}
 import ./pkg/pkgman
-import ./pkg/pkginit
+{.push warning[UnusedImport]: off.}
+import ./pkg/pkginit  # used by the CLI main block below
+{.pop.}
 import ./lang/lowlibs/libsystem
 import ./lang/lowlibs/libconfig
 ## NB: `system`, `json`, `strings`, `sequtils` and `regex` plus every
@@ -40,8 +48,6 @@ import ./lang/lowlibs/libconfig
 ## `lang/stdlib_all`. The module's procs are registered only when a script
 ## first imports `std/<name>` (or `conf` loads `config`), so scripts that
 ## import nothing pay no per-module init work.
-
-import pkg/openparser/json
 
 type
   DfkupError* = object of CatchableError

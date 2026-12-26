@@ -3,7 +3,9 @@ import pkg/datpkgr/types
 import pkg/semver
 # Must precede everything dfkup-side: voodoo registers the NodeKind
 # extension (nkEnumDef...) for modules compiled after this import.
+{.push warning[UnusedImport]: off.}
 import ../src/lang/transformers
+{.pop.}
 import ../src/pkg/pkgmanifest
 
 suite "Package manifest - package.kup":

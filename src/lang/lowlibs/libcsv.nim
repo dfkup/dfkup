@@ -7,7 +7,6 @@
 
 import std/[json, memfiles, os, tempfiles]
 import pkg/openparser/csv
-import ../transformers
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

@@ -20,8 +20,6 @@
 #   onClose:   fn(conn)
 #   onError:   fn(err)          (client only)
 
-import ../transformers
-import std/[strutils]
 import pkg/powpow/loop
 import pkg/powpow/net/tcp
 import pkg/vancode/abi/value

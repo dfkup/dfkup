@@ -7,7 +7,6 @@
 
 ## `std/vcard` — vCard 3.0/4.0 parsing and generation for dfkup.
 
-import ../transformers
 import std/[strutils, options]
 import pkg/openparser/vcard
 import pkg/vancode/abi/value

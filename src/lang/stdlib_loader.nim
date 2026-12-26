@@ -22,8 +22,7 @@
 # in stdlib_all.
 
 import std/[algorithm, options, tables]
-import ./transformers
-import pkg/vancode/frontend/[script, symbols]
+import pkg/vancode/frontend/symbols
 
 import ./vmprocess
 

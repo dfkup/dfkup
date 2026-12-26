@@ -6,7 +6,6 @@
 #          https://github.com/dfkup/dfkup
 
 import std/[json]
-import ../transformers
 import pkg/blackpaper
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols

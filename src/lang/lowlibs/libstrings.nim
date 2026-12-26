@@ -5,7 +5,7 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import std/[strutils, sequtils]
+import std/strutils
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

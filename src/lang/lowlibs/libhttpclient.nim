@@ -32,7 +32,6 @@
 ## response is only valid until the next request reuses its connection,
 ## read `body`/`headers` before issuing another request on the same client.
 
-import ../transformers
 import std/[json, strutils, tables]
 import std/httpcore except HttpMethod  # powpow owns the extensible HttpMethod
 import pkg/powpow/proto/httpclient

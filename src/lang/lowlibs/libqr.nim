@@ -5,8 +5,7 @@
 #          https://dfkup.dev
 #          https://github.com/dfkup/dfkup
 
-import ../transformers
-import std/[json, strutils, math]
+import std/[json, strutils]
 import pkg/openparser/qr
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols

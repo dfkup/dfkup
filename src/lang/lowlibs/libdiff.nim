@@ -7,10 +7,8 @@
 
 ## `std/diff` — text diffing for dfkup.
 
-import std/[strutils]
 import pkg/openparser/diff
 import pkg/openparser/diff/render
-import ../transformers
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

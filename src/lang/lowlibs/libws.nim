@@ -21,8 +21,6 @@
 #   onClose:   fn(conn, code, reason)
 #   onError:   fn(conn, err)
 
-import ../transformers
-import std/[strutils]
 import pkg/powpow/ws
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols

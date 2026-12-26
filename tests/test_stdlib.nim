@@ -1,5 +1,7 @@
 import std/[os, strutils, tempfiles, unittest]
+{.push warning[UnusedImport]: off.}
 import ../src/lang/transformers
+{.pop.}
 import ../src/dfkup
 
 suite "Stdlib - compiled into the binary":

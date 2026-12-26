@@ -22,11 +22,10 @@
 ## are written in dfkup so they compose with `await` like any other coroutine.
 
 import std/[strutils, asyncdispatch, sequtils, options]
-import ../transformers
 import pkg/chachachat/[llmclient]
 import pkg/openparser/json
 import pkg/vancode/abi/value
-import pkg/vancode/frontend/[ast, script, symbols]
+import pkg/vancode/frontend/[ast, symbols]
 import pkg/vancode/ffi/loader
 
 import ../parser

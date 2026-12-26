@@ -6,7 +6,6 @@
 #          https://github.com/dfkup/dfkup
 
 import std/[macros, strutils, tables]
-import ./transformers
 import pkg/vancode/frontend/[ast, codegen, errors]
 import ./lexer
 import ./staticeval

@@ -19,10 +19,9 @@
 # Imported by `src/dfkup.nim` only. Wasm and unit tests that import just
 # the modules they need keep compiling only that subset.
 
-# transformers FIRST (before std/ and vancode imports): it extends vancode's
-# NodeKind (nkEnumDef...) via voodoo, and the extension only lands in vancode
-# modules compiled after this import.
-import ./transformers
+# NB: transformers must be imported before any vancode frontend
+# module compiles (voodoo NodeKind extension + guard registration);
+# the entry modules (src/dfkup.nim, tests) import it first.
 
 import ./stdlib_loader
 

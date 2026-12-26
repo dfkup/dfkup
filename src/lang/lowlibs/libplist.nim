@@ -7,9 +7,7 @@
 
 ## `std/plist` — Apple property list (XML/binary) parsing for dfkup.
 
-import std/[strutils]
 import pkg/openparser/plist
-import ../transformers
 import pkg/vancode/abi/value
 import pkg/vancode/frontend/symbols
 

@@ -1,5 +1,7 @@
 import std/[json, options, os, tempfiles, unittest]
+{.push warning[UnusedImport]: off.}
 import ../src/lang/transformers
+{.pop.}
 import ../src/pkg/pkgman
 import ../src/dfkup
 
