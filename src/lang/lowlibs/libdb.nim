@@ -527,18 +527,18 @@ proc resultToValue(rt: Runtime, r: DbResult): Value =
               c.b.len)
           else:
             newStr(rt, "")
+      discard pushRoot(rt, cv)
       o = objSet(rt, o, r.cols[i], cv)
+      discard popRoot(rt)
       discard pushRoot(rt, o)
       inc depth
     arrayPush(rows, o)
     while depth > 0:
       discard popRoot(rt)
       dec depth
-  discard popRoot(rt)
   result = newObj(rt)
-  var rdepth = 0
+  var rdepth = 1
   discard pushRoot(rt, result)
-  inc rdepth
   result = objSet(rt, result, "rows", rows)
   discard pushRoot(rt, result)
   inc rdepth
@@ -550,9 +550,12 @@ proc resultToValue(rt: Runtime, r: DbResult): Value =
   inc rdepth
   if r.hasLastId:
     result = objSet(rt, result, "lastInsertRowId", newInt(r.lastId))
+    discard pushRoot(rt, result)
+    inc rdepth
   while rdepth > 0:
     discard popRoot(rt)
     dec rdepth
+  discard popRoot(rt)
 
 proc closeNative(box: DbBox) =
   case box.dialect
@@ -1534,7 +1537,10 @@ proc initDb*(script: Script, module: Module, p: VmProcess) =
       discard pushRoot(rt, result)
       if isObjectVal(args[0]):
         for k in objKeys(rt, args[0]):
-          arrayPush(result, newStr(rt, k))
+          let sv = newStr(rt, k)
+          discard pushRoot(rt, sv)
+          arrayPush(result, sv)
+          discard popRoot(rt)
       discard popRoot(rt))
 
   add("__dbObjGet", @[paramDef("obj", ttyAny),
