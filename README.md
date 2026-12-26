@@ -50,8 +50,6 @@ usage: dfkup <command> [args] [options]
 
 Scripting
   run <script>            run a .dfkup/.kup script
-  <code>                  execute dfkup code inline
-  <<EOF                   execute code from stdin (dfkup <<EOF, or dfkup - <<EOF)
   conf [command]          run a config.kup, optionally executing one configured command
 
 Packages

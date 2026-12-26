@@ -300,8 +300,6 @@ when isMainModule and not defined(napibuild):
     echo ""
     echo label("Scripting")
     echo "  run <script>            " & grey("run a .dfkup/.kup script")
-    echo "  <code>                  " & grey("execute dfkup code inline")
-    echo "  <<EOF                   " & grey("execute code from stdin (dfkup <<EOF, or dfkup - <<EOF)")
     echo "  test [file]             " & grey("run tests/**/*.test.kup, or one file")
     echo "  conf [command]          " & grey("run a config.kup, optionally executing one configured command")
     echo ""
