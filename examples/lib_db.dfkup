@@ -1,0 +1,52 @@
+import "std/db"
+
+# Async ORM over sqlite (in-memory here; swap for "sqlite:app.db"
+# or a postgres spec).
+
+let s = await connect("sqlite::memory:")
+
+# Schema first: models declare tables.
+let User = defineModel(s, "User", {table: "users", columns: {
+  id: {type: "integer", primaryKey: true, autoIncrement: true},
+  name: {type: "text", notNull: true},
+  age: {type: "integer", default: 0}}})
+let Post = defineModel(s, "Post", {table: "posts", columns: {
+  id: {type: "integer", primaryKey: true, autoIncrement: true},
+  user_id: {type: "integer"},
+  title: {type: "text"}}})
+await User.createTable()
+await Post.createTable()
+User.hasMany(Post)
+Post.belongsTo(User)
+
+# Builder: parameterized (? on sqlite, $1..$n on postgres), never
+# interpolated. Terminals are async; Sync twins exist for scripts.
+await s.table("users").insert([
+  {name: "ana", age: 30},
+  {name: "bo", age: 17},
+  {name: "cy", age: 25}]).run()
+let adults = await s.table("users").where({age: {gte: 18}})
+  .orderBy("age", "desc").select(["name", "age"]).all()
+echo "adults: " & adults[0].name & ", " & adults[1].name
+
+# Models: instances with save()/remove(), relations as getters.
+let ana = await User.where({name: "ana"}).first()
+await Post.create({user_id: ana.id, title: "hello db"})
+echo "ana's posts: " & $len(await ana.getPosts())
+ana.age = 31
+await ana.save()
+
+# Transactions roll back when the callback throws (the error then
+# propagates); nested calls use savepoints.
+async func work(tx: pointer): string =
+  await tx.table("users").insert({name: "ghost"}).run()
+  return "kept"
+await s.transaction(work)
+echo "users: " & $len(await User.all())
+
+# Raw escape hatch: validated SQL with bound params, same as ever.
+let n = await s.query("SELECT COUNT(*) AS c FROM users WHERE age > ?", [18])
+echo "over 18: " & $n.rows[0].c
+
+await s.close()
+echo "done"

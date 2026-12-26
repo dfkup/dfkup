@@ -69,6 +69,7 @@ from ./lowlibs/libtcp import initTcp
 from ./lowlibs/libudp import initUdp
 from ./lowlibs/libllm import initLlm
 from ./lowlibs/libbson import initBson
+from ./lowlibs/libdb import initDb
 
 registerStdlib("json", initJson)
 registerStdlib("strings", initStrings)
@@ -113,6 +114,7 @@ registerStdlib("tcp", initTcp)
 registerStdlib("udp", initUdp)
 registerStdlib("llm", initLlm)
 registerStdlib("bson", initBson)
+registerStdlib("db", initDb)
 
 registerStdlibCleanup(closeAllBrowsers)
 

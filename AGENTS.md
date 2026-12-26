@@ -11,7 +11,7 @@ What it can do:
 - Scripting with typed variables (`var` mutable, `let` immutable, `const` compile-time), functions with return types and generics, first-class calls with positional and named arguments
 - Control flow: `if` / `elif` / `else`, `while`, `for` over ranges and iterators, `break` / `continue`, stackful coroutines via `async func` / `yield` / `await` / `dispatch` / `then`
 - Data: ints, floats, strings (single/double/backtick, `$var` interpolation), arrays, JSON-like objects, enums, generics (`array[int]`, `array[array[int]]`)
-- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`, `ws`, `tcp`, `udp`
+- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`, `ws`, `tcp`, `udp`, `db`
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
 - Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
 - Testing: `dfkup test` runs `tests/**/*.test.kup` (fresh interpreter per file, `pass N/M files` summary); `std/test` provides `test(name, fn)`, `testReport()` and the `isEqual` / `isNotEqual` / `isLessThan` / `isGreaterThan` / `isLessOrEqual` / `isGreaterOrEqual` / `isTrue` / `isFalse` / `isNil` matchers (system `assert` keeps working, so `assert x == true` just works)
@@ -421,7 +421,7 @@ Available modules: `json`, `yaml`, `strings`, `sequtils`, `http`,
 `bson`, `colors`, `qr`, `nanoid`, `llm`, `httpclient`, `xml`, `feed`,
 `ical`, `css`, `svg`, `markdown`, `strongpwd`, `twofa`, `fswatch`,
 `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`,
-`html`, `path`, `url`, `ws`, `tcp`, `udp`. All of them are compiled into the binary
+`html`, `path`, `url`, `ws`, `tcp`, `udp`, `db`. All of them are compiled into the binary
 (`src/lang/lowlibs`, wired by `src/lang/stdlib_all.nim`) and initialize
 lazily on the first `import`.
 
@@ -648,6 +648,44 @@ are preserved (each callback is one datagram).
 | `udpRun` | `udpRun(sock)` | Block driving the socket loop |
 | `udpStop` | `udpStop(sock)` | Stop loop (deferred, callback-safe) |
 | `udpClose` | `udpClose(sock)` | Close immediately |
+
+### Built-in Functions: Database
+
+`import "std/db"` first. Async ORM over sqlite and postgres
+(mirroring carne's std/db). `connect`/`connectSync` take a spec:
+`"sqlite:<path>"`, `"sqlite::memory:"`, `"postgres://..."`, or an
+object `{dialect: "sqlite", path}` / `{dialect: "postgres", host?,
+port?, user?, password?, database, connectTimeout?}`. Postgres
+loads libpq lazily on first use (sqlite-only installs never touch
+it). Statements are validated against the dialect grammar before
+executing and values always bind as parameters (`?` on sqlite,
+`$1..$n` on postgres), never interpolated. Query/exec results are
+`{rows, rowCount, changes, lastInsertRowId?}` with rows as objects;
+BLOB cells are byte strings. Caveats: mixed-type array literals do
+not type-check in dfkup, so build heterogeneous param lists with
+pushes (`var ps = []; ps.add("ana"); ps.add(30)`); the `in`
+operator key is a keyword, use a raw where fragment for IN lists.
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `connect` | `connect(spec)` | Async connect, returns a Database handle |
+| `connectSync` | `connectSync(spec)` | Blocking connect |
+| `table` | `s.table(name)` | Query builder over a table |
+| `query` / `exec` | `s.query(text, params?)` | Raw parameterized SQL (async) |
+| `querySync` / `execSync` | `s.querySync(text, params?)` | Blocking twins |
+| `close` | `await s.close()` | Close (idempotent; rolls back any open tx) |
+| `transaction` | `await s.transaction(fn)` | `fn(tx)` async callback; COMMIT on success, ROLLBACK on throw, savepoints when nested; yields inside `fn` forward through `await` |
+| `transactionSync` | `s.transactionSync(fn)` | Blocking twin for plain `fn(tx)` |
+| `migrate` / `migrateSync` | `s.migrate([{version, up}])` | Apply pending migrations in order, return applied versions |
+| `defineModel` | `s.defineModel(name, {table?, columns})` | Model with `createTable/create/find/where/all/first/get`, instances with `save()/remove()` and relation getters from `hasMany`/`belongsTo` |
+
+Builder (`s.table("users")`): `where(cond, params?)` (object of
+equality/operator values `{gte: 18}`, `{ne: nil}` for IS NOT NULL,
+or a raw fragment + params), `select(cols)`, `orderBy(col, dir?)`,
+`limit(n)`, `offset(n)`, `join(kind, table, on)`,
+`insert(row|rows)`, `update(patch)`, `delete()` (refuses without
+WHERE), `toSQL(dialect?)`. Terminals (async + Sync twins):
+`all()` rows, `first()` row or nil, `run()` write result.
 
 ### CLI Usage
 
