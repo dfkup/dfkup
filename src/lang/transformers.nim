@@ -161,6 +161,26 @@ block extendVanCodeForDfkup:
             if s2.kind == skChoice and s2.choices.len > 0:
               return s2.choices[0].returnTy
             return s2.returnTy
+        elif n.len > 0 and n[0].kind == nkDot and n[0].len >= 2:
+          # Chained method call `recv.member(args)`: peek the
+          # candidate proc's return type so UFCS on the outer call
+          # can stay compile-time (receiver is a call, not a name).
+          # With overloads, select by the receiver's static type
+          # (first parameter) so chains pick the right overload's
+          # return type, not an arbitrary choice's.
+          let member = keyNameOf(n[0][1])
+          if member.len > 0:
+            let cand = gen.module.sym(member)
+            if cand != nil:
+              if cand.kind == skChoice and cand.choices.len > 0:
+                let recvTy = gen.dfPeekType(n[0][0])
+                if recvTy != nil:
+                  for ch in cand.choices:
+                    if ch.kind in skCallable and ch.params.len > 0 and
+                        sameType(ch.params[0].ty, recvTy):
+                      return ch.returnTy
+                return cand.choices[0].returnTy
+              return cand.returnTy
         nil
       else:
         nil
@@ -671,6 +691,11 @@ block extendVanCodeForDfkup:
             let vs = selectVarSym(gen.module, rn)
             if vs != nil:
               ufcsPeekTy = vs.varTy
+        if ufcsPeekTy == nil:
+          # Chained receivers (`b.where(x).all()`): peek the static
+          # type of the receiver expression so the outer call can
+          # still resolve compile-time UFCS.
+          ufcsPeekTy = gen.dfPeekType(node[0][0])
         let ufcsFieldFirst = ufcsPeekTy != nil and
           typeKindOf(ufcsPeekTy) == ttyObject and
           ufcsPeekTy.objectFields.hasKey(normName(ufcsMember))

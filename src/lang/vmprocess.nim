@@ -26,6 +26,8 @@ import std/[os, tables]
 
 import ./transformers
 import pkg/vancode/abi/[instr, types, value]
+import pkg/vancode/backend/code
+from pkg/vancode/backend/heap import functionCode
 import pkg/vancode/ffi/[client, loader]
 import pkg/vancode/frontend/[codegen, compiler, script, symbols]
 
@@ -43,6 +45,13 @@ template add*(name: string, params: seq[TempParamDef] = @[],
 type
   BoxState = enum bsCreated, bsSuspended, bsCompleted
 
+  CoroSettleHook* = proc (rejected: bool): string {.closure.}
+    ## Fired exactly once when a coroutine box settles (from
+    ## coroSettle, whichever path drove the final segment). Returns
+    ## "" on success; a non-empty message flips the box to rejected
+    ## with that message as its result (used by std/db transactions
+    ## to fail the await on COMMIT errors).
+
   CoroBox = ref object
     fn: Value
     args: seq[Value]
@@ -55,6 +64,7 @@ type
     fresh: Value
     result: Value
     rejected: bool
+    onSettle: CoroSettleHook
 
   ForeignBase = ref object of RootObj
 
@@ -172,7 +182,32 @@ proc coroSettle(ctx: pointer, rt: Runtime, promise: Value,
     box.result = val
     box.rejected = rejected != 0
     rootValue(p, rt, val)
+    if box.onSettle != nil:
+      let hook = box.onSettle
+      box.onSettle = nil
+      var msg = ""
+      try:
+        msg = hook(box.rejected)
+      except CatchableError as e:
+        msg = e.msg
+      if msg.len > 0 and not box.rejected:
+        box.rejected = true
+        box.result = newStringValueZ(rt, msg.cstring)
+        rootValue(p, rt, box.result)
   result = 1
+
+proc isAsyncFnValue*(v: Value): bool =
+  ## True when `v` is a function cell whose code block is an async
+  ## (coroutine) body. Host-function cells have no code block.
+  if not isFunctionVal(v):
+    return false
+  let code = functionCode(v)
+  if code == nil:
+    return false
+  isAsyncCode(cast[CodeBlock](code))
+
+proc newCoroBox*(p: VmProcess, rt: Runtime, fn: Value,
+  cargs: seq[Value], start: bool, hook: CoroSettleHook): Value
 
 proc coroSuspended(ctx: pointer, rt: Runtime, ctxPtr: pointer): cint {.cdecl.} =
   let p = cast[VmProcess](ctx)
@@ -282,6 +317,12 @@ proc coroExt(ctx: pointer, rt: Runtime, execCtx: pointer,
     if isObjectVal(recv):
       let (fv, found) = objectLookup(rt, recv, instr.key)
       if found and isFunctionVal(fv):
+        if isAsyncFnValue(fv):
+          # Async field fn: hand back an unstarted coroutine box;
+          # the await-step hook drives it (callFunction would run
+          # only the first segment and strand the box).
+          outValue[] = p.newCoroBox(rt, fv, mArgs, false, nil)
+          return 1
         let (res, status) = callFunction(rt, fv, mArgs)
         if status == runReturn or status == runDone:
           outValue[] = res
@@ -332,6 +373,13 @@ proc coroExt(ctx: pointer, rt: Runtime, execCtx: pointer,
         of opGt: cmp > 0
         else: cmp >= 0
       outValue[] = boolValue(r)
+      result = 1
+    elif instr.op in {opEq, opNe}:
+      # Any-typed equality (bool/nil/mixed pairs): answer here in
+      # all tiers (a decline is unhandled in the JIT tier);
+      # valueEquals matches the interpreter fallback semantics.
+      let eq = valueEquals(a, b)
+      outValue[] = boolValue(if instr.op == opEq: eq else: not eq)
       result = 1
     else:
       result = 0
@@ -481,10 +529,15 @@ proc callScript*(p: VmProcess, fn: Value, args: openArray[Value]): Value =
 
 # ------------------------------------------------------------ builtins -------
 
-proc newCoroBox(p: VmProcess, rt: Runtime, fn: Value,
-    cargs: seq[Value], start: bool): Value =
+proc newCoroBox*(p: VmProcess, rt: Runtime, fn: Value,
+    cargs: seq[Value], start: bool, hook: CoroSettleHook): Value =
+  ## Create a coroutine box over `fn` bound to `cargs`, returning the
+  ## box token value. `start` drives the first segment immediately
+  ## (dispatch semantics: the first yield is spent). `hook`, when
+  ## given, fires once at settle time.
   let box = CoroBox(fn: fn, args: cargs, token: newObjectValue(rt),
-    state: bsCreated, result: emptyValue(), fresh: emptyValue())
+    state: bsCreated, result: emptyValue(), fresh: emptyValue(),
+    onSettle: hook)
   discard pushRoot(rt, box.token)
   p.byToken[bitsOf(box.token)] = box
   rootValue(p, rt, box.token)
@@ -526,7 +579,7 @@ proc installCoroutineBuiltins*(p: VmProcess, module: Module) =
   proc coroCreator(start: bool): proc (rt: Runtime, args: StackView,
       argc: int): Value {.closure.} =
     result = proc (rt: Runtime, args: StackView, argc: int): Value =
-      p.newCoroBox(rt, args[0], coroArgs(args, argc, 1), start)
+      p.newCoroBox(rt, args[0], coroArgs(args, argc, 1), start, nil)
 
   add("dispatch", @[paramDef("f", ttyAny)], ttyAny, coroCreator(true))
   add("dispatch", @[paramDef("f", ttyAny), paramDef("a", ttyAny)],

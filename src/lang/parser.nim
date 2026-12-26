@@ -869,7 +869,23 @@ proc wrapImplicitResult(formalParams, body: Node): Node =
     of "float": initNode = ast.newFloatLit(0.0)
     of "string": initNode = ast.newStringLit("")
     of "bool": initNode = ast.newBoolLit(false)
-    else: discard
+    of "array": initNode = ast.newNode(nkArray)
+    of "pointer":
+      # No pointer-typed zero literal exists (nil does not
+      # type-check), and an uninitialized result trips definite
+      # assignment at the appended return. Seed from the first
+      # parameter when there is one (any-typed, always assigned);
+      # bodies that fall through return it, harmlessly.
+      initNode = ast.newEmpty()
+      if formalParams != nil and formalParams.len > 1 and
+          formalParams[1].len > 0:
+        initNode = ast.newIdent(formalParams[1][0].ident)
+    else:
+      # User object types (capitalized): zero value is a default
+      # construction; the construction guard fills field defaults.
+      # nil does not type-check against object/pointer results.
+      if retTy.ident.len > 0 and retTy.ident[0] in {'A' .. 'Z'}:
+        initNode = ast.newCall(ast.newIdent(retTy.ident))
   let isVoid = retTy.kind == nkIdent and retTy.ident == "void"
   var prologue: seq[Node] = @[]
   if not isVoid:
