@@ -1,0 +1,32 @@
+import "std/tcp"
+
+# TCP echo server. Run this first, then examples/lib_tcp_client.dfkup
+# in another terminal:
+#   dfkup run examples/lib_tcp_server.dfkup
+#   dfkup run examples/lib_tcp_client.dfkup
+#
+# It echoes every chunk back prefixed with "echo:" and stops after
+# receiving "done".
+
+var srv = newTcpServer()
+
+fn onAccept(conn: pointer) =
+  echo "accept from " & tcpPeer(conn)
+
+fn onData(conn: pointer, data: string) =
+  echo "got: " & data
+  discard tcpSend(conn, "echo:" & data)
+  if data == "done":
+    tcpClose(conn)
+    tcpStop(srv)
+
+fn onClose(conn: pointer) =
+  echo "closed"
+
+tcpOnAccept(srv, onAccept)
+tcpOnData(srv, onData)
+tcpOnClose(srv, onClose)
+tcpListen(srv, "127.0.0.1", 9002)
+echo "listening on 127.0.0.1:9002"
+tcpServe(srv)
+echo "done"

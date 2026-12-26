@@ -11,7 +11,7 @@ What it can do:
 - Scripting with typed variables (`var` mutable, `let` immutable, `const` compile-time), functions with return types and generics, first-class calls with positional and named arguments
 - Control flow: `if` / `elif` / `else`, `while`, `for` over ranges and iterators, `break` / `continue`, stackful coroutines via `async func` / `yield` / `await` / `dispatch` / `then`
 - Data: ints, floats, strings (single/double/backtick, `$var` interpolation), arrays, JSON-like objects, enums, generics (`array[int]`, `array[array[int]]`)
-- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`, `ws`
+- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`, `ws`, `tcp`
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
 - Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
 - Testing: `dfkup test` runs `tests/**/*.test.kup` (fresh interpreter per file, `pass N/M files` summary); `std/test` provides `test(name, fn)`, `testReport()` and the `isEqual` / `isNotEqual` / `isLessThan` / `isGreaterThan` / `isLessOrEqual` / `isGreaterOrEqual` / `isTrue` / `isFalse` / `isNil` matchers (system `assert` keeps working, so `assert x == true` just works)
@@ -421,7 +421,7 @@ Available modules: `json`, `yaml`, `strings`, `sequtils`, `http`,
 `bson`, `colors`, `qr`, `nanoid`, `llm`, `httpclient`, `xml`, `feed`,
 `ical`, `css`, `svg`, `markdown`, `strongpwd`, `twofa`, `fswatch`,
 `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`,
-`html`, `path`, `url`, `ws`. All of them are compiled into the binary
+`html`, `path`, `url`, `ws`, `tcp`. All of them are compiled into the binary
 (`src/lang/lowlibs`, wired by `src/lang/stdlib_all.nim`) and initialize
 lazily on the first `import`.
 
@@ -590,6 +590,43 @@ of `"text"`, `"binary"`, `"ping"`, `"pong"`, `"close"`,
 | `wsPong` | `wsPong(conn)` / `wsPong(conn, data)` | Pong frame |
 | `wsClose` | `wsClose(conn)` / `wsClose(conn, code)` / `wsClose(conn, code, reason)` | Close frame |
 | `wsIsOpen` | `wsIsOpen(conn): bool` | Connection established |
+
+### Built-in Functions: TCP
+
+`import "std/tcp"` first. Callback driven over powpow, same
+pattern as `std/ws`: `tcpServe`/`tcpClientRun` block on the
+calling thread; a raising callback stops the loop and the error is
+re-raised from the blocking call. `tcpStop` is deferred and safe
+to call from callbacks. Callback signatures:
+`onAccept(fn(conn))`, `onConnect(fn(conn))`,
+`onData(fn(conn, data))`, `onClose(fn(conn))`,
+`onError(fn(err))` (client only). Data arrives as strings in the
+chunks powpow delivers them; there is no message framing.
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `newTcpServer` | `newTcpServer(): pointer` | TCP server with its own loop |
+| `tcpOnAccept` | `tcpOnAccept(srv, fn)` | New-connection callback |
+| `tcpOnData` | `tcpOnData(srv, fn)` | Incoming-data callback |
+| `tcpOnClose` | `tcpOnClose(srv, fn)` | Connection-close callback |
+| `tcpListen` | `tcpListen(srv, address, port)` / `tcpListen(srv, port)` | Bind (port form: 0.0.0.0) |
+| `tcpServe` | `tcpServe(srv)` | Block serving until `tcpStop` |
+| `tcpStop` | `tcpStop(srv)` | Stop serving (deferred, callback-safe) |
+| `newTcpClient` | `newTcpClient(): pointer` | TCP client with its own loop |
+| `tcpClientOnConnect` | `tcpClientOnConnect(cli, fn)` | Connected callback |
+| `tcpClientOnData` | `tcpClientOnData(cli, fn)` | Incoming-data callback |
+| `tcpClientOnClose` | `tcpClientOnClose(cli, fn)` | Close callback |
+| `tcpClientOnError` | `tcpClientOnError(cli, fn)` | Error callback `fn(err)` |
+| `tcpClientConnect` | `tcpClientConnect(cli, address, port): bool` | Start connecting |
+| `tcpClientRun` | `tcpClientRun(cli)` | Block until `tcpClientClose` |
+| `tcpClientClose` | `tcpClientClose(cli)` | Close connection and stop loop |
+| `tcpClientIsConnected` | `tcpClientIsConnected(cli): bool` | Connection established |
+| `tcpClientSend` | `tcpClientSend(cli, data): int` | Bytes queued, 0 if not connected |
+| `tcpSend` | `tcpSend(conn, data): int` | Queue bytes on a connection |
+| `tcpClose` | `tcpClose(conn)` | Close a connection |
+| `tcpIsOpen` | `tcpIsOpen(conn): bool` | Connection established |
+| `tcpPeer` | `tcpPeer(conn): string` | Peer IP (meaningful server-side) |
+| `tcpSetNoDelay` | `tcpSetNoDelay(conn, on)` | TCP_NODELAY toggle |
 
 ### CLI Usage
 

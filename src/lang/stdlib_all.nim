@@ -65,6 +65,7 @@ from ./lowlibs/libtest import initTest
 from ./lowlibs/libbrowser import initBrowser, closeAllBrowsers
 from ./lowlibs/libhttpclient import initHttpClient
 from ./lowlibs/libws import initWs
+from ./lowlibs/libtcp import initTcp
 from ./lowlibs/libllm import initLlm
 from ./lowlibs/libbson import initBson
 
@@ -107,6 +108,7 @@ registerStdlib("test", initTest)
 registerStdlib("browser", initBrowser)
 registerStdlib("httpclient", initHttpClient)
 registerStdlib("ws", initWs)
+registerStdlib("tcp", initTcp)
 registerStdlib("llm", initLlm)
 registerStdlib("bson", initBson)
 

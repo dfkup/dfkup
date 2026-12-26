@@ -1,0 +1,34 @@
+import "std/tcp"
+
+# TCP client for examples/lib_tcp_server.dfkup. Sends a message,
+# prints the echo, sends "done" to end the conversation, and exits
+# when the server closes the connection.
+
+var cli = newTcpClient()
+
+fn onConnect(conn: pointer) =
+  echo "connected"
+  discard tcpSend(conn, "hello tcp")
+
+fn onData(conn: pointer, data: string) =
+  echo "got: " & data
+  if data == "echo:hello tcp":
+    discard tcpSend(conn, "done")
+  elif data == "echo:done":
+    tcpClientClose(cli)
+
+fn onClose(conn: pointer) =
+  echo "closed"
+  tcpClientClose(cli)
+
+fn onError(err: string) =
+  echo "error: " & err
+  tcpClientClose(cli)
+
+tcpClientOnConnect(cli, onConnect)
+tcpClientOnData(cli, onData)
+tcpClientOnClose(cli, onClose)
+tcpClientOnError(cli, onError)
+discard tcpClientConnect(cli, "127.0.0.1", 9002)
+tcpClientRun(cli)
+echo "done"
