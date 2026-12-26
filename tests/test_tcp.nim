@@ -9,6 +9,11 @@ import ../src/dfkup
 
 var peerChan: Channel[string]
 
+# Process-lifetime channel: peer threads may still send after a
+# failed test, and sending on a closed channel crashes the whole
+# test process. Tests drain leftovers instead of closing it.
+open(peerChan, 64)
+
 proc tcpEchoServerBody(port: int)
 proc tcpPeerClientBody(port: int)
 
@@ -86,8 +91,7 @@ proc run(code: string): string =
 
 suite "Stdlib - std/tcp client against a powpow server":
   test "connect, send, echo, done, clean close":
-    open(peerChan, 32)
-    defer: close(peerChan)
+    discard drainPeer()
     var th: Thread[int]
     createThread(th, tcpEchoServerThread, 19121)
     check peerChan.recv() == "ready"
@@ -126,8 +130,7 @@ tcpClientRun(cli)
 
 suite "Stdlib - std/tcp server against a powpow client":
   test "accept, echo both messages, stop from callback":
-    open(peerChan, 32)
-    defer: close(peerChan)
+    discard drainPeer()
     var th: Thread[int]
     createThread(th, tcpPeerClientThread, 19122)
     let outp = run("""

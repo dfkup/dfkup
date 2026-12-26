@@ -14,7 +14,7 @@ binDir        = "bin"
 # Dependencies
 
 requires "nim >= 2.2.0"
-requires "vancode >= 0.5.0"
+requires "vancode >= 0.5.1"
 requires "datpkgr >= 0.1.9"
 requires "semver >= 1.2.3"
 requires "dynasm >= 0.1.0"
