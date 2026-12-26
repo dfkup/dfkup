@@ -263,7 +263,7 @@ when isMainModule and not defined(napibuild):
   #
   # The CLI application
   #
-  import std/[parseopt, strutils]
+  import std/[parseopt, strutils, terminal]
 
   const versionStr = "0.1.0"
 
@@ -300,7 +300,8 @@ when isMainModule and not defined(napibuild):
     echo ""
     echo label("Scripting")
     echo "  run <script>            " & grey("run a .dfkup/.kup script")
-    echo "  exec <code>             " & grey("execute dfkup code inline")
+    echo "  <code>                  " & grey("execute dfkup code inline")
+    echo "  <<EOF                   " & grey("execute code from stdin (dfkup <<EOF, or dfkup - <<EOF)")
     echo "  test [file]             " & grey("run tests/**/*.test.kup, or one file")
     echo "  conf [command]          " & grey("run a config.kup, optionally executing one configured command")
     echo ""
@@ -319,7 +320,7 @@ when isMainModule and not defined(napibuild):
     echo "          --dumptree      " & grey("print the AST as a tree instead of JSON")
     echo ""
     echo "  -h, --help              " & grey("show this help")
-    echo "  --version               " & grey("show version")
+    echo "  -v, --version           " & grey("show version")
 
   proc runScriptFile(filePath: string): int =
     ## Execute dfkup from a file
@@ -335,16 +336,31 @@ when isMainModule and not defined(napibuild):
       return 1
     return 0
 
-  proc execCode(code: string): int =
-    ## Execute inline dfkup script
+  proc execCode(code: string, sourcePath = "inline"): int =
+    ## Execute inline dfkup script (bare `dfkup <code>` or stdin)
     try:
-      let result = exec(code, "inline", allowExprResult = true, enableHotCodeDetection = false)
+      let result = exec(code, sourcePath, allowExprResult = true, enableHotCodeDetection = false)
       if result.len > 0:
         echo result
     except DfkupError as e:
       echo errPrefix() & " " & e.msg
       return 1
     return 0
+
+  proc execStdin(): int =
+    ## Execute code read from stdin (heredoc/pipe): `dfkup <<EOF` or
+    ## `dfkup - <<EOF`. Empty stdin is the no-args case, which prints
+    ## usage like an interactive invocation.
+    let code = stdin.readAll()
+    if code.strip.len == 0:
+      printHelp()
+      return 0
+    execCode(code, "stdin")
+
+  proc removedExec(): int =
+    echo errPrefix() & " 'dfkup exec' was removed: pass code directly " &
+      "('dfkup <code>') or feed it on stdin ('dfkup <<EOF' ... EOF)"
+    1
 
   proc printAst(filePath: string, dumpTree: bool): int =
     ## Parse and print the AST representation of a dfkup source
@@ -580,6 +596,59 @@ when isMainModule and not defined(napibuild):
       return 1
 
   proc main(): int =
+    # Bare-invocation dispatch, decided on the raw parameters before
+    # parseopt sees them (parseopt would eat leading-dash code tokens
+    # like `-5` or a lone `-` as options):
+    #   dfkup                  usage on a tty; code from stdin when
+    #                          stdin is a heredoc/pipe (`dfkup <<EOF`)
+    #   dfkup - <<EOF          code from stdin
+    #   dfkup <code...>        execute inline code (not a file/subcommand)
+    #   dfkup exec <code>      removed; hint at the forms above
+    # Known subcommands (`run` included, unchanged), existing files,
+    # and -h/--help/-v/--version forms fall through to the parseopt
+    # path below.
+    let params = commandLineParams()
+    if params.len == 0:
+      if isatty(stdin):
+        printHelp()
+        return 0
+      return execStdin()
+    var candIdx = -1
+    var cand = ""
+    var pre: seq[string] = @[]
+    var i = 0
+    while i < params.len:
+      let tok = params[i]
+      if tok == "--":
+        if i + 1 < params.len:
+          candIdx = i + 1
+          cand = params[i + 1]
+        break
+      if tok == "-" or not tok.startsWith("-"):
+        candIdx = i
+        cand = tok
+        break
+      pre.add(tok)
+      if tok == "--url" and i + 1 < params.len:
+        inc i  # skip its separate value (not a pre-token)
+      inc i
+    var deferPre = false
+    for t in pre:
+      if t in ["-h", "--help", "-v", "--version"] or
+          t.startsWith("--help=") or t.startsWith("--version="):
+        deferPre = true  # help/version wins, handled by parseopt below
+      elif t notin ["--dumptree", "--yes", "-y", "--url"] and
+          not t.startsWith("--dumptree=") and not t.startsWith("--yes=") and
+          not t.startsWith("--url="):
+        deferPre = true  # unknown pre-option: let parseopt report it
+    if candIdx >= 0 and not deferPre:
+      if cand == "exec":
+        return removedExec()
+      if cand == "-":
+        return execStdin()
+      const subcommands = ["run", "ast", "conf", "test", "pkg"]
+      if cand notin subcommands and not fileExists(cand):
+        return execCode(params[candIdx .. ^1].join(" "))
     var command = ""
     var positionals: seq[string] = @[]
     var dumptree = false
@@ -587,7 +656,7 @@ when isMainModule and not defined(napibuild):
     var showVersion = false
     var pkgUrl = ""
     var pkgYes = false
-    var p = initOptParser(commandLineParams())
+    var p = initOptParser(params)
     for kind, key, val in p.getopt():
       case kind
       of cmdArgument:
@@ -599,7 +668,7 @@ when isMainModule and not defined(napibuild):
         case key
         of "help", "h":
           showHelp = true
-        of "version":
+        of "version", "v":
           showVersion = true
         of "dumptree":
           dumptree = val notin ["false", "0"]
@@ -635,13 +704,8 @@ when isMainModule and not defined(napibuild):
         return 1
       return runScriptFile(positionals[0])
     of "exec":
-      # execute dfkup code inline
-      let code = positionals.join(" ")
-      if code.len == 0:
-        echo errPrefix() & " code is required (usage: dfkup exec <code>)"
-        printHelp()
-        return 1
-      return execCode(code)
+      # Removed; the raw-param prescan normally intercepts this first.
+      return removedExec()
     of "ast":
       # generate AST from a DFkup script file
       if positionals.len == 0:
@@ -665,6 +729,7 @@ when isMainModule and not defined(napibuild):
       return runPkg(positionals, pkgUrl, pkgYes)
     else:
       # default command: a bare script path runs like `run <script>`
+      # (bare code and stdin are handled by the prescan in main)
       if positionals.len == 0 and fileExists(command):
         return runScriptFile(command)
       echo errPrefix() & " unknown command `" & command & "`"

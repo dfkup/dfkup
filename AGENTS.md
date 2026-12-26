@@ -15,7 +15,7 @@ What it can do:
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
 - Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
 - Testing: `dfkup test` runs `tests/**/*.test.kup` (fresh interpreter per file, `pass N/M files` summary); `std/test` provides `test(name, fn)`, `testReport()` and the `isEqual` / `isNotEqual` / `isLessThan` / `isGreaterThan` / `isLessOrEqual` / `isGreaterOrEqual` / `isTrue` / `isFalse` / `isNil` matchers (system `assert` keeps working, so `assert x == true` just works)
-- Tooling: `dfkup run <script.dfkup>`, `dfkup exec <code>`, `dfkup ast <script.dfkup>` (with `--dumptree`)
+- Tooling: `dfkup run <script.dfkup>`, `dfkup <code>`, `dfkup <<EOF` / `dfkup - <<EOF` (code from stdin), `dfkup ast <script.dfkup>` (with `--dumptree`); bare `dfkup <script>` runs the file, bare `dfkup` with no args prints usage (`dfkup exec` was removed)
 
 Run scripts from the repo with the built binary at `bin/dfkup`.
 
