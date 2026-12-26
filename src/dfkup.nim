@@ -323,9 +323,9 @@ when isMainModule and not defined(napibuild):
   proc runScriptFile(filePath: string): int =
     ## Execute dfkup from a file
     try:
-      let result = runFile(filePath)
-      if result.len > 0:
-        echo result
+      let output = runFile(filePath)
+      if output.len > 0:
+        echo output
     except DfkupError as e:
       echo errPrefix() & " " & e.msg
       return 1
@@ -337,9 +337,9 @@ when isMainModule and not defined(napibuild):
   proc execCode(code: string, sourcePath = "inline"): int =
     ## Execute inline dfkup script (bare `dfkup <code>` or stdin)
     try:
-      let result = exec(code, sourcePath, allowExprResult = true, enableHotCodeDetection = false)
-      if result.len > 0:
-        echo result
+      let output = exec(code, sourcePath, allowExprResult = true, enableHotCodeDetection = false)
+      if output.len > 0:
+        echo output
     except DfkupError as e:
       echo errPrefix() & " " & e.msg
       return 1
