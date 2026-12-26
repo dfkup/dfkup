@@ -125,13 +125,28 @@ proc objPairs(rt: Runtime, obj: Value): seq[QueryPair] =
 
 proc parseUrlPath(raw: string): Path =
   ## parsePath that rejects local paths and empty input with a
-  ## ValueError naming the offending string.
+  ## ValueError naming the offending string. The ws:// and wss://
+  ## schemes are mapped onto http:// and https:// for the parser
+  ## (openparser/path does not know them) and restored afterwards.
+  var toParse = raw
+  var schemeOverride = ""
+  let lower = raw.toLowerAscii()
+  if lower.startsWith("ws://"):
+    toParse = "http://" & raw[5 .. ^1]
+    schemeOverride = "ws"
+  elif lower.startsWith("wss://"):
+    toParse = "https://" & raw[6 .. ^1]
+    schemeOverride = "wss"
   try:
-    result = parsePath(raw)
+    result = parsePath(toParse)
   except OpenParserPathError as e:
     raise newException(ValueError, "parseUrl: " & e.msg)
   if result.isLocal:
     raise newException(ValueError, "parseUrl: not a URL: " & raw)
+  if schemeOverride.len > 0:
+    result.scheme = schemeOverride
+    result.kind = pkWeb
+    result.raw = raw
 
 proc optStr(o: Option[string]): string {.inline.} =
   if o.isSome: o.get else: ""
@@ -300,8 +315,9 @@ proc initUrl*(script: Script, module: Module, p: VmProcess) =
   add("isUrl", @[paramDef("s", ttyString)], ttyBool,
     proc (rt: Runtime, args: StackView, argc: int): Value =
       try:
-        newBool(not parsePath(strVal(args[0])).isLocal)
-      except OpenParserPathError:
+        discard parseUrlPath(strVal(args[0]))
+        newBool(true)
+      except ValueError:
         newBool(false))
 
   add("defaultPort", @[paramDef("scheme", ttyString)], ttyInt,
