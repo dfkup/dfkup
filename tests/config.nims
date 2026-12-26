@@ -4,7 +4,6 @@ switch("path", "/Users/georgelemon/Development/packages/voodoo/src")
 switch("path", "/Users/georgelemon/Development/packages/openparser/src")
 switch("path", "/Users/georgelemon/Development/toys/datpkgr/src")
 --define:vancodeStaticLink
---define:supranimUseGlobalOnRequest
 # Heap contract with the stdlib shard dylibs (see stdkups
 # `tools/build_shards.nim` and src/dfkup.nims): every image in the
 # process must share these flags. Test binaries that execute scripts through `src/dfkup.exec`

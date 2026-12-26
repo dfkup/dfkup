@@ -60,7 +60,7 @@ from ./lowlibs/libtwofa import initTwofa
 from ./lowlibs/libfswatch import initFswatch
 from ./lowlibs/libalgos import initAlgos
 from ./lowlibs/libqr import initQr
-from ./lowlibs/libhttp import initHttp, setHttpHostVm
+from ./lowlibs/libhttp import initHttp
 from ./lowlibs/libtest import initTest
 from ./lowlibs/libbrowser import initBrowser, closeAllBrowsers
 from ./lowlibs/libhttpclient import initHttpClient
@@ -118,4 +118,3 @@ registerStdlib("db", initDb)
 
 registerStdlibCleanup(closeAllBrowsers)
 
-registerStdlibVmHook(setHttpHostVm)

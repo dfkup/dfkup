@@ -4,7 +4,6 @@
 --hints:off
 --verbosity:0
 --define:nimPreviewHashRef
---define:supranimUseGlobalOnRequest
 --mm:arc
 
 # OpenSSL library path for powpow/net/tls (`-lssl -lcrypto`, pulled in
