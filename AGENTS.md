@@ -11,7 +11,7 @@ What it can do:
 - Scripting with typed variables (`var` mutable, `let` immutable, `const` compile-time), functions with return types and generics, first-class calls with positional and named arguments
 - Control flow: `if` / `elif` / `else`, `while`, `for` over ranges and iterators, `break` / `continue`, stackful coroutines via `async func` / `yield` / `await` / `dispatch` / `then`
 - Data: ints, floats, strings (single/double/backtick, `$var` interpolation), arrays, JSON-like objects, enums, generics (`array[int]`, `array[array[int]]`)
-- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`, `ws`, `tcp`
+- Standard library: `system` plus ~30 `std/*` modules compiled into the binary via `src/lang/lowlibs` and initialized lazily on first `import` (scripts that import nothing pay no per-module init work) — `json`, `strings`, `sequtils`, `regex`, `http`, `httpclient`, `cli`, `config`, `yaml`, `toml`, `csv`, `xml`, `html`, `css`, `markdown`, `feed`, `ical`, `browser`, `uuid`, `nanoid`, `dotenv`, `bson`, `colors`, `qr`, `strongpwd`, `twofa`, `fswatch`, `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`, `path`, `url`, `ws`, `tcp`, `udp`
 - System tasks: file/dir/path ops, env vars, processes, `sleep`, JSON parsing/dumping, string/regex/array helpers
 - Packaging and config: `dfkup pkg init [name] [--yes]` scaffolds `package.kup` + `src/<name>.kup`; `dfkup pkg install/remove/update/list/develop/prune/refresh` manage packages consumed via `import "pkg/<name>"`; plus `config.kup` files via `dfkup conf`
 - Testing: `dfkup test` runs `tests/**/*.test.kup` (fresh interpreter per file, `pass N/M files` summary); `std/test` provides `test(name, fn)`, `testReport()` and the `isEqual` / `isNotEqual` / `isLessThan` / `isGreaterThan` / `isLessOrEqual` / `isGreaterOrEqual` / `isTrue` / `isFalse` / `isNil` matchers (system `assert` keeps working, so `assert x == true` just works)
@@ -421,7 +421,7 @@ Available modules: `json`, `yaml`, `strings`, `sequtils`, `http`,
 `bson`, `colors`, `qr`, `nanoid`, `llm`, `httpclient`, `xml`, `feed`,
 `ical`, `css`, `svg`, `markdown`, `strongpwd`, `twofa`, `fswatch`,
 `algos`, `bench`, `date`, `locale`, `vcard`, `plist`, `fuzzy`, `diff`,
-`html`, `path`, `url`, `ws`, `tcp`. All of them are compiled into the binary
+`html`, `path`, `url`, `ws`, `tcp`, `udp`. All of them are compiled into the binary
 (`src/lang/lowlibs`, wired by `src/lang/stdlib_all.nim`) and initialize
 lazily on the first `import`.
 
@@ -627,6 +627,27 @@ chunks powpow delivers them; there is no message framing.
 | `tcpIsOpen` | `tcpIsOpen(conn): bool` | Connection established |
 | `tcpPeer` | `tcpPeer(conn): string` | Peer IP (meaningful server-side) |
 | `tcpSetNoDelay` | `tcpSetNoDelay(conn, on)` | TCP_NODELAY toggle |
+
+### Built-in Functions: UDP
+
+`import "std/udp"` first. Callback driven over powpow, same
+pattern as `std/ws`/`std/tcp`: `udpRun` blocks on the calling
+thread; a raising callback stops the loop and the error is
+re-raised from `udpRun`. `udpStop` is deferred and safe to call
+from callbacks. Callback signature: `onData(fn(sender, data))`
+with `sender` as `"ip:port"` (IPv6 bracketed). Datagram boundaries
+are preserved (each callback is one datagram).
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `udpBind` | `udpBind(address, port)` / `udpBind(port: int)` | Bound socket (port form: 0.0.0.0) |
+| `udpConnect` | `udpConnect(address, port)` | Connected socket (fixed peer) |
+| `udpOnData` | `udpOnData(sock, fn)` | Datagram callback |
+| `udpSendTo` | `udpSendTo(sock, data, address, port): int` | Send a datagram to a peer |
+| `udpSend` | `udpSend(sock, data): int` | Send on a connected socket |
+| `udpRun` | `udpRun(sock)` | Block driving the socket loop |
+| `udpStop` | `udpStop(sock)` | Stop loop (deferred, callback-safe) |
+| `udpClose` | `udpClose(sock)` | Close immediately |
 
 ### CLI Usage
 

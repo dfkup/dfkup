@@ -1,0 +1,19 @@
+import "std/udp"
+
+# UDP client for examples/lib_udp_server.dfkup. Bound to a fixed
+# local port so the server's replies come back here. Sends a
+# datagram, prints the echo, sends "done" to end the conversation.
+
+var sock = udpBind("127.0.0.1", 9004)
+
+fn onData(sender: string, data: string) =
+  echo "got [" & data & "] from " & sender
+  if data == "echo:hello udp":
+    discard udpSendTo(sock, "done", "127.0.0.1", 9003)
+  elif data == "echo:done":
+    udpStop(sock)
+
+udpOnData(sock, onData)
+discard udpSendTo(sock, "hello udp", "127.0.0.1", 9003)
+udpRun(sock)
+echo "done"

@@ -1,0 +1,25 @@
+import "std/udp"
+import "std/strings"
+
+# UDP echo server. Run this first, then examples/lib_udp_client.dfkup
+# in another terminal:
+#   dfkup run examples/lib_udp_server.dfkup
+#   dfkup run examples/lib_udp_client.dfkup
+#
+# It echoes every datagram back to its sender (parsed from the
+# "ip:port" sender string) and stops after receiving "done".
+
+var sock = udpBind("127.0.0.1", 9003)
+
+fn onData(sender: string, data: string) =
+  echo "got [" & data & "] from " & sender
+  let parts = split(sender, ":")
+  let port = parseInt(parts[len(parts) - 1])
+  discard udpSendTo(sock, "echo:" & data, "127.0.0.1", port)
+  if data == "done":
+    udpStop(sock)
+
+udpOnData(sock, onData)
+echo "bound on 127.0.0.1:9003"
+udpRun(sock)
+echo "done"
