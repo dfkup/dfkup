@@ -2,7 +2,7 @@
 
 import std/[os, strutils]
 
-version       = "0.1.1"
+version       = "0.2.0"
 author        = "OpenPeeps"
 description   = "A tiny scripting language. Enjoyable, easy to learn and work with so you don't f*ck up"
 license       = "MIT"
@@ -14,7 +14,7 @@ binDir        = "bin"
 # Dependencies
 
 requires "nim >= 2.2.0"
-requires "vancode >= 0.5.2"
+requires "vancode >= 0.5.3"
 requires "datpkgr >= 0.1.9"
 requires "semver >= 1.2.3"
 requires "dynasm >= 0.1.0"
