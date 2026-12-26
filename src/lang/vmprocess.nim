@@ -542,6 +542,12 @@ proc newCoroBox*(p: VmProcess, rt: Runtime, fn: Value,
   p.byToken[bitsOf(box.token)] = box
   rootValue(p, rt, box.token)
   discard popRoot(rt)
+  # The box's fn/args live only in host seqs otherwise; root them
+  # for the session so a collection between creation and settling
+  # cannot free cells the segments still reference.
+  rootValue(p, rt, fn)
+  for a in cargs:
+    rootValue(p, rt, a)
   if start:
     discard driveSegment(p, box, emptyValue())
     if box.hasFresh:

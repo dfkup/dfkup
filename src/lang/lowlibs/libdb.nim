@@ -498,10 +498,18 @@ proc toParams(v: Value; fname: string): seq[DbParam] =
 
 proc resultToValue(rt: Runtime, r: DbResult): Value =
   ## DbResult -> {rows, rowCount, changes, lastInsertRowId?} object.
-  ## BLOB cells become byte strings.
+  ## BLOB cells become byte strings. The graph under construction
+  ## is rooted throughout: backend GC does not scan host locals,
+  ## and allocations during objSet can trigger a collection that
+  ## frees the partial graph (observed as GC marking freed cells
+  ## on arm64 CI).
   var rows = newArr(rt)
+  discard pushRoot(rt, rows)
   for row in r.rows:
     var o = newObj(rt)
+    var depth = 0
+    discard pushRoot(rt, o)
+    inc depth
     for i, c in row:
       let cv =
         case c.kind
@@ -520,13 +528,31 @@ proc resultToValue(rt: Runtime, r: DbResult): Value =
           else:
             newStr(rt, "")
       o = objSet(rt, o, r.cols[i], cv)
+      discard pushRoot(rt, o)
+      inc depth
     arrayPush(rows, o)
+    while depth > 0:
+      discard popRoot(rt)
+      dec depth
+  discard popRoot(rt)
   result = newObj(rt)
+  var rdepth = 0
+  discard pushRoot(rt, result)
+  inc rdepth
   result = objSet(rt, result, "rows", rows)
+  discard pushRoot(rt, result)
+  inc rdepth
   result = objSet(rt, result, "rowCount", newInt(int64(r.rows.len)))
+  discard pushRoot(rt, result)
+  inc rdepth
   result = objSet(rt, result, "changes", newInt(r.changes))
+  discard pushRoot(rt, result)
+  inc rdepth
   if r.hasLastId:
     result = objSet(rt, result, "lastInsertRowId", newInt(r.lastId))
+  while rdepth > 0:
+    discard popRoot(rt)
+    dec rdepth
 
 proc closeNative(box: DbBox) =
   case box.dialect
@@ -1505,9 +1531,11 @@ proc initDb*(script: Script, module: Module, p: VmProcess) =
   add("__dbObjKeys", @[paramDef("obj", ttyAny)], ttyAny,
     impl = proc (rt: Runtime, args: StackView, argc: int): Value =
       result = newArr(rt)
+      discard pushRoot(rt, result)
       if isObjectVal(args[0]):
         for k in objKeys(rt, args[0]):
-          arrayPush(result, newStr(rt, k)))
+          arrayPush(result, newStr(rt, k))
+      discard popRoot(rt))
 
   add("__dbObjGet", @[paramDef("obj", ttyAny),
       paramDef("key", ttyString)], ttyAny,
